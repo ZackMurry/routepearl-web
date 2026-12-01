@@ -23,14 +23,21 @@ $apps = @(
 
 function Start-App($a) {
   $out = "$logs\$($a.Name).log"; $err = "$logs\$($a.Name).err.log"
-  foreach ($f in $out, $err) {   # keep the previous run's log, one generation
-    if (Test-Path $f) { Move-Item $f "$f.prev" -Force }
+  try {
+    if (-not (Test-Path $a.File)) { throw "$($a.File) is missing (removed by antivirus?)" }
+    foreach ($f in $out, $err) {   # keep the previous run's log, one generation
+      if (Test-Path $f) { Move-Item $f "$f.prev" -Force }
+    }
+    $p = Start-Process -FilePath $a.File -ArgumentList $a.Args -WorkingDirectory $a.Dir -WindowStyle Hidden `
+      -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
+    $null = $p.Handle   # keep the handle so ExitCode is readable later
+    Say "started $($a.Name) (pid $($p.Id))"
+    return $p
+  } catch {
+    # Never let one part take the others down: log why, and try again on the next round.
+    Say "could not start $($a.Name): $($_.Exception.Message)"
+    return $null
   }
-  $p = Start-Process -FilePath $a.File -ArgumentList $a.Args -WorkingDirectory $a.Dir -WindowStyle Hidden `
-    -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
-  $null = $p.Handle   # keep the handle so ExitCode is readable later
-  Say "started $($a.Name) (pid $($p.Id))"
-  return $p
 }
 
 Say 'run.ps1 start'
@@ -39,8 +46,9 @@ foreach ($a in $apps) { $procs[$a.Name] = Start-App $a }
 while ($true) {
   Start-Sleep -Seconds 15
   foreach ($a in $apps) {
-    if ($procs[$a.Name].HasExited) {
-      Say "$($a.Name) stopped (exit $($procs[$a.Name].ExitCode)); restarting"
+    $p = $procs[$a.Name]
+    if ($null -eq $p -or $p.HasExited) {
+      if ($p) { Say "$($a.Name) stopped (exit $($p.ExitCode)); restarting" }
       Start-Sleep -Seconds 5
       $procs[$a.Name] = Start-App $a
     }
