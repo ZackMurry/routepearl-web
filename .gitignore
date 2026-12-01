@@ -1,2 +1,5 @@
 goldwater_mission.json
 .codex
+
+# built locally, copied to the demo machine by hand
+deploy/laptop/routepearl-tunnel.exe
