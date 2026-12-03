@@ -28,8 +28,6 @@ interface Props {
   onToggleCollapse?: () => void
 }
 
-const TRUCK_BLUE = '#1e3a8a'
-
 // Convert hex color to rgba with low opacity
 function vehicleTint(hex: string, alpha: number = 0.10): string {
   const r = parseInt(hex.slice(1, 3), 16)
@@ -41,7 +39,8 @@ function vehicleTint(hex: string, alpha: number = 0.10): string {
 const GanttRow: FC<Props> = ({ vehicle, pixelsPerUnit, totalDuration, totalDistance, axisMode, rowIndex, isGreyed = false, gridIntervalPx, isGroupStart = false, locationMode = 'street', onStopClick, onStopDoubleClick, onVehicleClick, onVehicleDoubleClick, isCollapsibleTruck = false, isCollapsed = false, onToggleCollapse }) => {
   const rowHeight = 42
   const isEven = rowIndex % 2 === 0
-  const displayColor = vehicle.type === 'truck' || vehicle.type === 'driver' ? (vehicle.type === 'driver' ? vehicle.color : TRUCK_BLUE) : vehicle.color
+  // Same colors as the map: trucks in their route color, drones in their (contrasting) sortie color.
+  const displayColor = vehicle.color
   const rowTint = vehicleTint(displayColor)
 
   // Pre-compute stop group dividers for truck, driver, drone, and all rows

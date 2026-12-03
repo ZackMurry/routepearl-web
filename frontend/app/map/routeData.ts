@@ -334,13 +334,15 @@ export function getTruckRouteColor(truckType: TruckPowerType, truckId: number): 
   return palette[Math.abs(truckId) % palette.length]
 }
 
-// Sortie color is derived from the parent truck's color so each sortie reads
-// as a child of its truck. Lighter shade per local sortie index keeps multiple
-// sorties from one truck visually distinct without breaking the family.
+// Drone colors contrast with their truck: the complementary hue of the truck's
+// color (gas trucks are amber, so their drones are blue; electric trucks are
+// green, so their drones are magenta), strongly saturated, one shade per drone.
+// Trucks of the same type differ in lightness, and so do their drones.
 export function getDroneColor(truckColor: string, localSortieIndex: number): string {
-  return chroma(truckColor)
-    .brighten(0.4 + (localSortieIndex % 4) * 0.3)
-    .hex()
+  const [h, , l] = chroma(truckColor).hsl()
+  const hue = ((Number.isNaN(h) ? 30 : h) + 180) % 360
+  const base = Math.min(0.55, Math.max(0.35, l))
+  return chroma.hsl(hue, 0.85, Math.min(0.62, base + (localSortieIndex % 4) * 0.07)).hex()
 }
 
 export function estimatePolylineDistance(points: Point[]): number {

@@ -69,7 +69,7 @@ export function buildScheduleGanttData(items: ScheduledRoute[], nodes: MissionSi
     const n = stopIds.length
     const typeIndex = route.truckType === 'electric' ? ++elec : ++gas
     const base = multi ? `${route.truckType === 'electric' ? 'Electric' : 'Gas'} Truck #${typeIndex}` : ''
-    const truckColor = multi ? getTruckRouteColor(route.truckType, route.truckId) : GANTT_COLORS.truck
+    const truckColor = getTruckRouteColor(route.truckType, route.truckId)
     const groupId = route.truckId + 1
     const groupLabel = (i: number) => (i === 0 ? 'Start' : i === n - 1 ? 'Return to Depot' : `Stop ${i}`)
 
@@ -180,7 +180,7 @@ export function buildScheduleGanttData(items: ScheduledRoute[], nodes: MissionSi
       id: `${route.routeId}-driver`,
       name: multi ? `${base} Driver` : 'Driver 1',
       type: 'driver',
-      color: multi ? truckColor : GANTT_COLORS.driver,
+      color: truckColor,
       stops: driverStops,
       groupId,
     })
@@ -255,7 +255,7 @@ export function buildScheduleGanttData(items: ScheduledRoute[], nodes: MissionSi
         id: `${route.routeId}-drone-${droneId}`,
         name: multi ? `${base} Drone ${droneId}` : `Drone ${droneId}`,
         type: 'drone',
-        color: getDroneColor(multi ? truckColor : getTruckRouteColor('gas', 0), droneIndex),
+        color: getDroneColor(truckColor, droneIndex),
         stops,
         sortieNumber: droneId,
         groupId,
