@@ -74,6 +74,7 @@ import {
   DEFAULT_TIMELINE_CONFIG,
 } from './timeline/timeline.types'
 import { GanttChart, useGanttData, generateEmptyGanttData, GanttChartState } from './gantt'
+import { buildScheduleGanttData } from './gantt/scheduleGantt'
 import { RoutesTab, useRouteDetails, VehiclesTab, useVehicleDetails } from './routes'
 import { pointMatchesNode } from '@/lib/util'
 import {
@@ -255,7 +256,7 @@ export function BottomPanel() {
     >
       <Calendar size={16} style={{ color: missionLaunched ? '#10b981' : '#6b7280' }} />
       <Text size='2' style={{ color: missionLaunched ? '#10b981' : '#6b7280', fontVariantNumeric: 'tabular-nums' }}>
-        {timeMode === 'clock' ? formatClockTime(currentTime) : formatMissionElapsed(missionElapsedTime)}
+        {timeMode === 'clock' ? formatClockTime(currentTime) : formatMissionElapsed(Math.floor(missionLaunched ? simTimeS : 0))}
       </Text>
     </Flex>
   )
@@ -749,8 +750,14 @@ export function BottomPanel() {
     : 0
   const totalDistance = hasRoute ? formatDistanceTimeline(timelineResult.summary.totalDistance) : '--'
   const coveredDistance = missionLaunched ? '0km' : '--' // Live tracking - future feature
+  // Every truck has a schedule (backend plan with stop ids): the sim, the Itinerary
+  // and the totals all use it, so they agree with each other and with the optimizer.
+  const useSimSchedules = hasRoute && simSchedules.length > 0 && simSchedules.length === generatedTruckRoutes.length
+  const missionEndS = useSimSchedules ? Math.max(...simSchedules.map(x => x.s.endT)) : 0
   const estimatedTime =
-    hasRoute && routeCost && generatedTruckRoutes.length > 1
+    useSimSchedules
+      ? fmtClock(missionEndS)
+      : hasRoute && routeCost && generatedTruckRoutes.length > 1
       ? `${routeCost.time.toFixed(2)} hr`
       : hasRoute
         ? formatDurationTimeline(timelineResult.summary.totalDuration)
@@ -827,8 +834,23 @@ export function BottomPanel() {
       }
     }
 
+    // Planned schedule: ETA = when the truck arrives / the drone reaches the customer.
+    if (useSimSchedules) {
+      simSchedules.forEach(({ r, s }) => {
+        const ids = r.stopIds ?? []
+        const cum: number[] = [0]
+        for (let i = 1; i < ids.length; i++) cum.push(cum[i - 1] + (s.legs[i - 1]?.total ?? 0))
+        ids.forEach((id, i) => {
+          if (i > 0 && i < ids.length - 1) map.set(id, { eta: s.arrive[i], distance: cum[i] })
+        })
+        s.sorties.forEach(t => {
+          if (t.customerId) map.set(t.customerId, { eta: t.atCustomerT, distance: t.outbound.total })
+        })
+      })
+    }
+
     return map
-  }, [hasRoute, orderNodes, orderDeliveryMap, droneRoutes, truckRoute])
+  }, [hasRoute, orderNodes, orderDeliveryMap, droneRoutes, truckRoute, useSimSchedules, simSchedules])
 
   // Compute per-type numbering for mission sites (e.g., Depot 1, Station 2)
   const nodeTypeNumberMap = useMemo(() => {
@@ -896,8 +918,18 @@ export function BottomPanel() {
 
   // Generate Gantt chart data - always call hooks unconditionally
   const ganttDataFromHook = useGanttData(timelineResult, fleetMode, droneCount, missionConfig.nodes, generatedTruckRoutes)
+  const scheduleGanttData = useMemo(
+    () =>
+      useSimSchedules
+        ? buildScheduleGanttData(
+            simSchedules.map(x => ({ route: x.r, schedule: x.s })),
+            missionConfig.nodes,
+          )
+        : null,
+    [useSimSchedules, simSchedules, missionConfig.nodes],
+  )
   const ganttData = hasRoute
-    ? ganttDataFromHook
+    ? (scheduleGanttData ?? ganttDataFromHook)
     : generateEmptyGanttData(fleetMode, droneCount, trucks.map(t => ({ powerType: t.powerType, drones: t.drones })))
 
   // Generate route details for Routes tab (grouped by truck per design doc P3)
@@ -919,8 +951,8 @@ export function BottomPanel() {
         ? 'loaded'
         : 'empty-fleet'
 
-  // Current mission elapsed time in seconds (for live tracking)
-  const [missionElapsedTime, setMissionElapsedTime] = useState(0)
+  // Current mission elapsed time in seconds (for live tracking): the simulation clock.
+  const missionElapsedTime = missionLaunched ? Math.min(simTimeS, missionEndS || simTimeS) : 0
 
   // Simple Toast UI Component (without Radix Toast to avoid DOM conflicts with Leaflet)
   const ToastUI = () => {

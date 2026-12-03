@@ -22,6 +22,7 @@ import {
 } from '@/lib/types'
 import { apiUrl } from '@/lib/api'
 import { ApiRouteResponse, normalizeTruckRoute } from '../routeData'
+import { buildSchedule, TRUCK_SERVICE_S } from '../sim/schedule'
 
 // ---------------------------------------------------------------------------
 // Backend payload types
@@ -89,6 +90,9 @@ export interface ReplanInput {
   closures: RoadClosure[]
   strategy: ReplanStrategy
   maxIterations?: number
+  // Mission clock (seconds) when the disruption happened. The new plan's times
+  // are placed on the mission timeline from here. Omitted = not running (0).
+  atS?: number
 }
 
 export interface ReplanOutput {
@@ -230,6 +234,7 @@ function mergeTruck(
   fresh: GeneratedTruckRoute,
   c: number,
   next: ApiTruckPlan | undefined,
+  atS: number,
 ): GeneratedTruckRoute {
   const oldLegs = old.truckLegs ?? []
   const legs = [...oldLegs.slice(0, c), ...(fresh.truckLegs ?? [])]
@@ -253,7 +258,68 @@ function mergeTruck(
     if (prev) carried.push(prev)
   }
 
-  const all = [...carried, ...fresh.droneSorties]
+  // --- Times on the mission clock ---------------------------------------
+  // Executed stops and carried (finished / airborne) sorties keep the times of
+  // the plan being replaced. The new plan's schedule starts at its first stop
+  // (stop c) at 0; it starts when the truck is there and the re-plan happened.
+  const oldSched = buildSchedule(old)
+  const oldTimes = new Map(oldSched.sorties.map(t => [t.sortieIndex, t]))
+  const carriedTimes = carried.map(s => {
+    const t = oldTimes.get(old.droneSorties.indexOf(s))
+    return t ? { launch: t.launchT, atCustomer: t.atCustomerT, leaveCustomer: t.leaveCustomerT, land: t.landT } : undefined
+  })
+  let stopTimes: GeneratedTruckRoute['stopTimes']
+  let freshSorties = fresh.droneSorties
+  const ft = fresh.stopTimes
+  if (ft && c < oldSched.arrive.length && ft.arrive.length + c === stopIds.length && carriedTimes.every(Boolean)) {
+    const t0 = Math.max(atS, oldSched.arrive[c])
+    const arrive = [...oldSched.arrive.slice(0, c), oldSched.arrive[c], ...ft.arrive.slice(1).map(x => x + t0)]
+    const depart = [...oldSched.depart.slice(0, c), ...ft.depart.map(x => x + t0)]
+    // The truck finishes its delivery at stop c before leaving.
+    const serviceEnd = c > 0 && c < stopIds.length - 1 ? oldSched.arrive[c] + TRUCK_SERVICE_S : 0
+    freshSorties = fresh.droneSorties.map(s =>
+      s.times
+        ? {
+            ...s,
+            times: {
+              launch: s.times.launch + t0,
+              atCustomer: s.times.atCustomer + t0,
+              leaveCustomer: s.times.leaveCustomer + t0,
+              land: s.times.land + t0,
+            },
+          }
+        : s,
+    )
+    // Drones still in the air keep their real landing times: the truck waits
+    // for them, and everything after that wait moves later by the same amount.
+    for (let i = c; i < stopIds.length; i++) {
+      const landings = carried
+        .map((s, k) => ({ s, t: carriedTimes[k]!.land }))
+        .filter(({ s }) => indexFrom(stopIds, s.recoveryId ?? '', indexFrom(stopIds, s.launchId ?? '', 0) + 1) === i)
+        .map(({ t }) => t)
+      const shift = Math.max(0, i === c ? serviceEnd : 0, ...landings) - depart[i]
+      if (shift <= 0) continue
+      const leftAt = depart[i]
+      depart[i] += shift
+      for (let j = i + 1; j < stopIds.length; j++) {
+        arrive[j] += shift
+        depart[j] += shift
+      }
+      freshSorties = freshSorties.map(s => {
+        const l = indexFrom(stopIds, s.launchId ?? '', c)
+        if (!s.times || l < i || (l === i && s.times.launch < leftAt)) return s
+        const x = s.times
+        return {
+          ...s,
+          times: { launch: x.launch + shift, atCustomer: x.atCustomer + shift, leaveCustomer: x.leaveCustomer + shift, land: x.land + shift },
+        }
+      })
+    }
+    stopTimes = { arrive, depart }
+  }
+  const carriedWithTimes = carried.map((s, k) => (carriedTimes[k] ? { ...s, times: carriedTimes[k] } : s))
+
+  const all = [...carriedWithTimes, ...freshSorties]
   const droneSorties = all.map((s, i) => {
     const l = indexFrom(stopIds, s.launchId ?? '', 0)
     const r = indexFrom(stopIds, s.recoveryId ?? '', l + 1)
@@ -279,6 +345,7 @@ function mergeTruck(
     dronesAllocated: next?.drones.length ?? fresh.dronesAllocated,
     dronesCarried: next?.drones ?? old.dronesCarried,
     executedStopIndex: c,
+    stopTimes,
   }
 }
 
@@ -317,7 +384,7 @@ export function applyReplanResponse(
     if (!apiTruck) return old
     const fresh = normalizeTruckRoute(apiTruck, old.truckId, old.truckType, 0)
     const next = response.replan.next_plan.find(p => p.truck_id === old.truckId)
-    const out = mergeTruck(old, fresh, input.progress[old.truckId] ?? 0, next)
+    const out = mergeTruck(old, fresh, input.progress[old.truckId] ?? 0, next, input.atS ?? 0)
     out.droneSorties = out.droneSorties.map((s, i) => ({ ...s, sortieIndex: sortieOffset + i + 1 }))
     sortieOffset += out.droneSorties.length
     return out

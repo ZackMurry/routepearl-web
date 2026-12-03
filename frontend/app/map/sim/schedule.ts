@@ -1,24 +1,27 @@
 /**
- * Simple mission simulation: turns a planned route into a timetable so the
- * map can animate the truck and drones, and so a disruption injected at time
- * t can be translated into "where is everybody now" for the re-planner.
+ * The mission timetable: when each truck reaches and leaves each stop, and when
+ * each drone launches, delivers and lands. One TruckSchedule per truck is the
+ * single source of truth for the map animation, the Itinerary (Gantt), order
+ * ETAs and the mission duration, so they always agree.
  *
- * Model (kept deliberately simple, for visualisation):
- *  - Truck drives each road leg at TRUCK_KMH, spends TRUCK_SERVICE_S at each
- *    order it delivers, and waits at a stop until every drone landing there
- *    has arrived.
- *  - A drone leaves when the truck DEPARTS its launch stop (so while the truck
- *    is parked at stop c, sorties launching at c have not left yet - the same
- *    rule the backend uses), flies its path at DRONE_KMH and hovers
- *    DRONE_SERVICE_S at the customer.
+ * Times come from the optimizer's own schedule (route.stopTimes / sortie.times,
+ * the timeline its cost model assumes) when the backend sent one. Otherwise a
+ * fallback with the same rules is computed here:
+ *  - The truck drives each road leg at TRUCK_KMH, spends TRUCK_SERVICE_S at each
+ *    customer it delivers to, and leaves a stop only once every drone landing
+ *    there has arrived.
+ *  - A drone launches when the truck arrives at its launch stop (when the
+ *    drone has just landed there, when the truck leaves), flies its path at
+ *    DRONE_KMH and spends DRONE_SERVICE_S at the customer.
  */
 import { GeneratedTruckRoute, Point } from '@/lib/types'
 import { sortiePositions } from '../replan/replanClient'
 
+// Same parameters as the optimizer (config.yml: truck_speed_kmh, alpha_kmh, S = 0.10 h).
 export const TRUCK_KMH = 40
 export const DRONE_KMH = 60
-export const TRUCK_SERVICE_S = 120
-export const DRONE_SERVICE_S = 60
+export const TRUCK_SERVICE_S = 360
+export const DRONE_SERVICE_S = 360
 
 const R = 6371000
 const distM = (a: Point, b: Point) => {
@@ -56,6 +59,7 @@ const pointAt = (p: Path, metres: number): Point => {
 
 export interface SortieTiming {
   droneId: number
+  sortieIndex: number // index into route.droneSorties
   launchIdx: number
   recoveryIdx: number
   launchT: number
@@ -71,9 +75,11 @@ export interface TruckSchedule {
   truckId: number
   arrive: number[] // per stop, seconds from mission start
   depart: number[]
+  served: number[] // when the truck's delivery at the stop is complete (= arrive at non-customers)
   legs: Path[]
   sorties: SortieTiming[]
   endT: number
+  fromOptimizer: boolean // times are the optimizer's planned schedule
 }
 
 export function buildSchedule(route: GeneratedTruckRoute): TruckSchedule {
@@ -85,49 +91,68 @@ export function buildSchedule(route: GeneratedTruckRoute): TruckSchedule {
   ).map(makePath)
 
   const positions = sortiePositions(route)
-  const sorties: SortieTiming[] = positions
-    .filter(p => p.launchIdx >= 0 && p.recoveryIdx > p.launchIdx)
-    .map(p => {
-      const s = p.sortie
-      const path = s.path && s.path.length >= 2 ? s.path : [s.launch, s.customer, s.recovery]
-      const ci = s.customerIdx !== undefined && s.customerIdx > 0 && s.customerIdx < path.length ? s.customerIdx : 1
-      return {
+  const sorties: SortieTiming[] = positions.flatMap((p, sortieIndex) => {
+    if (p.launchIdx < 0 || p.recoveryIdx <= p.launchIdx) return []
+    const s = p.sortie
+    const path = s.path && s.path.length >= 2 ? s.path : [s.launch, s.customer, s.recovery]
+    const ci = s.customerIdx !== undefined && s.customerIdx > 0 && s.customerIdx < path.length ? s.customerIdx : 1
+    return [
+      {
         droneId: s.droneId,
+        sortieIndex,
         launchIdx: p.launchIdx,
         recoveryIdx: p.recoveryIdx,
-        launchT: 0,
-        atCustomerT: 0,
-        leaveCustomerT: 0,
-        landT: 0,
+        launchT: s.times?.launch ?? 0,
+        atCustomerT: s.times?.atCustomer ?? 0,
+        leaveCustomerT: s.times?.leaveCustomer ?? 0,
+        landT: s.times?.land ?? 0,
         outbound: makePath(path.slice(0, ci + 1)),
         inbound: makePath(path.slice(ci)),
         customerId: s.customerId,
-      }
-    })
+      },
+    ]
+  })
+  const customerStop = (i: number) => i > 0 && i < n - 1
+
+  const st = route.stopTimes
+  const fromOptimizer =
+    !!st && st.arrive.length === n && st.depart.length === n && route.droneSorties.every(s => !!s.times)
+  if (fromOptimizer && st) {
+    const arrive = [...st.arrive]
+    const depart = [...st.depart]
+    const served = arrive.map((a, i) => (customerStop(i) ? Math.min(a + TRUCK_SERVICE_S, depart[i]) : a))
+    const endT = Math.max(depart[n - 1] ?? 0, ...sorties.map(s => s.landT))
+    return { truckId: route.truckId, arrive, depart, served, legs, sorties, endT, fromOptimizer }
+  }
 
   const truckMps = (TRUCK_KMH * 1000) / 3600
   const droneMps = (DRONE_KMH * 1000) / 3600
   const arrive: number[] = new Array(n).fill(0)
   const depart: number[] = new Array(n).fill(0)
-  const customerStop = (i: number) => i > 0 && i < n - 1
-
+  const served: number[] = new Array(n).fill(0)
   for (let i = 0; i < n; i++) {
     arrive[i] = i === 0 ? 0 : depart[i - 1] + (legs[i - 1]?.total ?? 0) / truckMps
-    let d = arrive[i] + (customerStop(i) ? TRUCK_SERVICE_S : 0)
-    for (const s of sorties) if (s.recoveryIdx === i) d = Math.max(d, s.landT)
+    served[i] = arrive[i] + (customerStop(i) ? TRUCK_SERVICE_S : 0)
+    let d = served[i]
+    const landedHere = new Set<number>()
+    for (const s of sorties)
+      if (s.recoveryIdx === i) {
+        d = Math.max(d, s.landT)
+        landedHere.add(s.droneId)
+      }
     depart[i] = d
-    // Drones launching here leave when the truck departs.
     for (const s of sorties) {
       if (s.launchIdx !== i) continue
-      s.launchT = depart[i]
+      s.launchT = landedHere.has(s.droneId) ? depart[i] : arrive[i]
       s.atCustomerT = s.launchT + s.outbound.total / droneMps
       s.leaveCustomerT = s.atCustomerT + DRONE_SERVICE_S
       s.landT = s.leaveCustomerT + s.inbound.total / droneMps
     }
+    // A drone launched here may land at a later stop only, so recovery waits
+    // at stop i only depend on launches at earlier stops.
   }
-  // Recovery waits were computed with landT before launches at later stops were
-  // known only for earlier launches, which is always the case (launch < recovery).
-  return { truckId: route.truckId, arrive, depart, legs, sorties, endT: depart[n - 1] ?? 0 }
+  const endT = Math.max(depart[n - 1] ?? 0, ...sorties.map(s => s.landT))
+  return { truckId: route.truckId, arrive, depart, served, legs, sorties, endT, fromOptimizer: false }
 }
 
 const stopPoint = (s: TruckSchedule, i: number): Point | null => {
@@ -187,6 +212,10 @@ export function currentStopAt(s: TruckSchedule, t: number, executed = 0): number
   for (let i = 0; i < n; i++) {
     if (t >= s.arrive[i]) c = t <= s.depart[i] ? i : i + 1
   }
+  // The re-planner treats sorties that launch at the current stop as not yet
+  // flown. Once a drone has left the stop the truck is parked at, report the
+  // next stop instead (as while driving), so that drone counts as airborne.
+  if (c < n && t >= s.arrive[c] && s.sorties.some(so => so.launchIdx === c && t > so.launchT)) c += 1
   c = Math.max(c, executed)
   return c >= n - 1 ? null : c
 }
@@ -201,7 +230,7 @@ export function landingMinutesAt(s: TruckSchedule, t: number): Record<string, nu
 /** Customers delivered by time t (truck stops departed + drones that left the customer). */
 export function deliveredBy(s: TruckSchedule, stopIds: string[], t: number): Set<string> {
   const done = new Set<string>()
-  for (let i = 1; i < stopIds.length - 1; i++) if (t >= s.arrive[i] + TRUCK_SERVICE_S) done.add(stopIds[i])
+  for (let i = 1; i < stopIds.length - 1; i++) if (t >= s.served[i]) done.add(stopIds[i])
   for (const so of s.sorties) if (so.customerId && t >= so.leaveCustomerT) done.add(so.customerId)
   return done
 }

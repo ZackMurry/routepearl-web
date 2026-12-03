@@ -1,5 +1,13 @@
 import chroma from 'chroma-js'
-import { EnhancedRouteData, GeneratedDroneSortie, GeneratedTruckRoute, Point, RouteCost, TruckPowerType } from '@/lib/types'
+import {
+  EnhancedRouteData,
+  GeneratedDroneSortie,
+  GeneratedTruckRoute,
+  Point,
+  RouteCost,
+  SortieTimes,
+  TruckPowerType,
+} from '@/lib/types'
 
 type ApiCoord = [number, number]
 
@@ -15,7 +23,21 @@ interface ApiDroneSortie {
   recovery_id?: string
 }
 
+// The optimizer's planned timeline for one truck (seconds from the start of the route).
+interface ApiSchedule {
+  truck_stops?: { id: string; arrival: number; departure: number }[]
+  sorties?: {
+    drone_id: number
+    launch: number | null
+    at_customer: number | null
+    leave_customer: number | null
+    land: number | null
+  }[]
+  completion?: number
+}
+
 interface ApiTruckRouteEntry {
+  schedule?: ApiSchedule
   truck_id?: number
   truck_type?: TruckPowerType
   truck_route?: ApiCoord[][]
@@ -41,6 +63,7 @@ interface ApiRoutesPayload {
     drone_route?: number[][]
   }
   truck_stop_ids?: string[]
+  schedule?: ApiSchedule
   trucks?: ApiTruckRouteEntry[]
   cost?: RouteCost
 }
@@ -94,6 +117,16 @@ const buildDroneSorties = (
 
       const sortieIndex = globalSortieOffset + localSortieIndex + 1
       const droneId = sortie.drone_id ?? 1
+      const planned = source.schedule?.sorties?.[localSortieIndex]
+      const times: SortieTimes | undefined =
+        planned &&
+        planned.drone_id === droneId &&
+        planned.launch != null &&
+        planned.at_customer != null &&
+        planned.leave_customer != null &&
+        planned.land != null
+          ? { launch: planned.launch, atCustomer: planned.at_customer, leaveCustomer: planned.leave_customer, land: planned.land }
+          : undefined
 
       droneSorties.push({
         routeId: `${truckRouteId}-sortie-${localSortieIndex + 1}`,
@@ -115,6 +148,7 @@ const buildDroneSorties = (
           Array.isArray(sortie.path) && sortie.path.length > 0
             ? sortie.path.map(toPoint)
             : [toPoint(sortie.launch), toPoint(sortie.customer), toPoint(sortie.recovery)],
+        times,
       })
     })
 
@@ -171,6 +205,12 @@ export const normalizeTruckRoute = (
   const truckLegs = Array.isArray(source.truck_route) ? source.truck_route.map(leg => leg.map(toPoint)) : []
   const truckStops = Array.isArray(source.truck_stops) ? source.truck_stops.map(toPoint) : []
   const { droneRoutes, droneSorties } = buildDroneSorties(source, routeId, truckId, truckType, globalSortieOffset)
+  const stopIds = Array.isArray(source.truck_stop_ids) ? source.truck_stop_ids : undefined
+  const planned = source.schedule?.truck_stops
+  const stopTimes =
+    stopIds && planned && planned.length === stopIds.length && planned.every((p, i) => p.id === stopIds[i])
+      ? { arrive: planned.map(p => p.arrival), depart: planned.map(p => p.departure) }
+      : undefined
 
   return {
     routeId,
@@ -183,8 +223,9 @@ export const normalizeTruckRoute = (
     cost: source.cost,
     dronesAllocated: source.drones_allocated,
     syncPoints: source.sync_points,
-    stopIds: Array.isArray(source.truck_stop_ids) ? source.truck_stop_ids : undefined,
+    stopIds,
     truckLegs,
+    stopTimes,
   }
 }
 
@@ -212,6 +253,7 @@ export function normalizeRouteResponse(
             drone_sorties: routes.drone_sorties,
             sync_points: routes.sync_points,
             truck_stop_ids: routes.truck_stop_ids,
+            schedule: routes.schedule,
           },
           0,
           fallbackTruckType,

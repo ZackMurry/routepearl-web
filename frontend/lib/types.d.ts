@@ -151,6 +151,15 @@ export interface GeneratedDroneSortie {
   recoveryId?: string
   // Execution status after a re-plan. Undefined = planned (not started).
   status?: SortieStatus
+  // Planned times (seconds from mission start) from the optimizer's schedule.
+  times?: SortieTimes
+}
+
+export interface SortieTimes {
+  launch: number
+  atCustomer: number
+  leaveCustomer: number
+  land: number
 }
 
 export type SortieStatus = 'done' | 'in_flight' | 'planned'
@@ -184,6 +193,9 @@ export interface GeneratedTruckRoute {
   // Index (into stopIds) of the stop the truck had reached at the last re-plan.
   // Legs before it and stops up to it are already executed. 0 / undefined = not started.
   executedStopIndex?: number
+  // Planned arrival / departure at each stop (seconds from mission start), aligned with stopIds.
+  // From the optimizer's schedule, so the simulation and the itinerary use the times it optimized.
+  stopTimes?: { arrive: number[]; depart: number[] }
 }
 
 export interface RoadClosure {

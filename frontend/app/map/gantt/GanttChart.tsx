@@ -315,6 +315,17 @@ const GanttChart: FC<Props> = ({
     : Math.max(data.totalDuration, 1)
   const pixelsPerUnit = scaleWidth / totalUnits
 
+  // Keep the current-time bar in view while the mission runs (when zoomed in).
+  const chartScrollRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = chartScrollRef.current
+    if (!el || currentTime <= 0 || isDistanceMode) return
+    const x = 150 + 16 + currentTime * pixelsPerUnit
+    const left = el.scrollLeft + 150
+    const right = el.scrollLeft + el.clientWidth
+    if (x < left + 20 || x > right - 40) el.scrollLeft = Math.max(0, x - 150 - (el.clientWidth - 150) / 3)
+  }, [currentTime, pixelsPerUnit, isDistanceMode])
+
   // Grid interval in pixels (for row grid lines)
   const gridIntervalPx = isDistanceMode
     ? niceDistanceGridInterval(totalUnits, zoomLevel) * pixelsPerUnit
@@ -756,7 +767,7 @@ const GanttChart: FC<Props> = ({
 
       {/* Content area — chart or list */}
       {viewMode === 'chart' ? (
-        <Box style={{ flex: 1, overflow: 'auto', position: 'relative' }}>
+        <Box ref={chartScrollRef} style={{ flex: 1, overflow: 'auto', position: 'relative' }}>
           <Box style={{ minWidth: `${timelineWidth + 150}px` }}>
             {/* Time/Distance axis */}
             <Flex>

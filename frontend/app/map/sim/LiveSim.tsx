@@ -173,11 +173,14 @@ export function LiveDisruptionPanel() {
       const c = currentStopAt(schedule, simTimeS, route.executedStopIndex ?? 0)
       if (c === null) ok = false
       progress[route.truckId] = c ?? 0
+      // The re-planned schedule starts when the truck is at stop c (now, or when
+      // it gets there if it is still driving), so landing times count from then.
+      const untilAtStop = c === null ? 0 : Math.max(0, (schedule.arrive[c] ?? 0) - simTimeS)
       airborneDronesAt(schedule as TruckSchedule, simTimeS).forEach(d =>
         inFlight.push({
           truckId: route.truckId,
           droneId: d.droneId,
-          minutesUntilLanding: d.landsInS / 60,
+          minutesUntilLanding: Math.max(0, d.landsInS - untilAtStop) / 60,
           delivered: d.phase === 'inbound', // already dropped the package and flying back
         }),
       )
@@ -200,7 +203,7 @@ export function LiveDisruptionPanel() {
     setBanner({ kind: 'alert', text: `⚠ ${label} at ${fmtClock(simTimeS)} — ${where}. Re-planning…` })
     const at = fmtClock(simTimeS)
     try {
-      const record = await runReplan({ progress, inFlight, disruptions, strategy: 'warm_start' })
+      const record = await runReplan({ progress, inFlight, disruptions, strategy: 'warm_start', atS: simTimeS })
       const reassigned = record.trucks.flatMap(t => t.reassignedCustomers)
       setBanner({
         kind: 'ok',

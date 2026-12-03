@@ -28,6 +28,7 @@ export interface RunReplanArgs {
   disruptions: DisruptionInput[]
   strategy: ReplanStrategy
   maxIterations?: number
+  atS?: number // mission clock at the disruption
 }
 
 export interface Truck {
