@@ -164,6 +164,9 @@ interface FlightPlannerContextType {
   seekSim: (t: number) => void // jump the mission clock (pauses)
   stepSim: (direction: 1 | -1) => void // next / previous event
   seekToNode: (nodeId: string) => void // jump to when a stop is reached / an order delivered
+
+  // Replace the mission sites and the fleet (Load Plan from a spreadsheet / example).
+  loadPlan: (plan: { missionName: string; missionGoal?: string; nodes: MissionSite[]; trucks: Omit<Truck, 'id'>[] }) => void
 }
 
 const FlightPlannerContext = createContext<FlightPlannerContextType | undefined>(undefined)
@@ -629,6 +632,28 @@ export function FlightPlannerProvider({ children }: { children: ReactNode }) {
     console.log('Mission launched:', missionConfig.missionName)
   }
 
+  const loadPlan: FlightPlannerContextType['loadPlan'] = plan => {
+    stopMission()
+    setRoadClosures([])
+    setReplanUndoStack([])
+    if (plan.trucks.length > 0) setTrucks(plan.trucks.map(t => createTruck(t.powerType, t.drones)))
+    const now = new Date()
+    loadMission({
+      id: `mission-${now.getTime()}`,
+      config: {
+        missionName: plan.missionName,
+        missionGoal: plan.missionGoal ?? '',
+        nodes: plan.nodes,
+        algorithm: missionConfig.algorithm,
+        hazardZones: [],
+        routes: undefined,
+      },
+      status: 'idle',
+      createdAt: now,
+      updatedAt: now,
+    })
+  }
+
   // Step-through: launch paused at the start; Next / Prev move between events.
   const startStepThrough = () => {
     launchMission()
@@ -961,6 +986,7 @@ export function FlightPlannerProvider({ children }: { children: ReactNode }) {
     seekSim,
     stepSim,
     seekToNode,
+    loadPlan,
   }
 
   return <FlightPlannerContext.Provider value={value}>{children}</FlightPlannerContext.Provider>

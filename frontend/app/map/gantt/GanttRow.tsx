@@ -95,7 +95,8 @@ const GanttRow: FC<Props> = ({ vehicle, pixelsPerUnit, totalDuration, totalDista
   if (!isGreyed && vehicle.type === 'all') {
     // Build truck phase time boundaries from truck stops in the All row
     const truckStopsInAll = vehicle.stops.filter(
-      (s) => s.vehicleName?.toLowerCase().includes('truck') && s.stopGroup != null
+      // Truck stops only: drone rows are named after their truck too ("Gas Truck #1 Drone 2").
+      (s) => s.vehicleName?.toLowerCase().includes('truck') && !s.vehicleName.toLowerCase().includes('drone') && s.stopGroup != null
     )
     if (truckStopsInAll.length > 0) {
       // Collect unique phases in order

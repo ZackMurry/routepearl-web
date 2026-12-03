@@ -76,6 +76,8 @@ import {
 } from './timeline/timeline.types'
 import { GanttChart, useGanttData, generateEmptyGanttData, GanttChartState } from './gantt'
 import { buildScheduleGanttData } from './gantt/scheduleGantt'
+import { LoadPlanMenu, PlanExample } from './plan/LoadPlanMenu'
+import { parsePlanTables, PlanSite, readPlanTables, toMissionSites } from './plan/planImport'
 import { RoutesTab, useRouteDetails, VehiclesTab, useVehicleDetails } from './routes'
 import { pointMatchesNode } from '@/lib/util'
 import {
@@ -149,6 +151,7 @@ export function BottomPanel() {
     stopMission,
     startStepThrough,
     seekSim,
+    loadPlan,
     hasUnroutedNodes,
     mapCenter,
     replanSupported,
@@ -410,8 +413,76 @@ export function BottomPanel() {
     fileInputRef.current?.click()
   }
 
+  // Spreadsheet plan (.xlsx / .csv): depot, customers, fleet (+ stations, hazards).
+  const importPlanSpreadsheet = async (file: Blob, fileName: string, title?: string) => {
+    try {
+      const plan = parsePlanTables(await readPlanTables(file, fileName))
+      const fatal = !plan.sites.some(x => x.type === 'depot') || !plan.sites.some(x => x.type === 'order')
+      if (fatal) {
+        showToast(`Could not load ${fileName}: ${plan.problems.slice(0, 2).join('; ')}`, 'error')
+        return
+      }
+      // Rows with only an address are looked up on the map.
+      const located: (PlanSite & { lat: number; lng: number })[] = []
+      const toFind = plan.sites.filter(x => x.lat === undefined).length
+      if (toFind > 0) setCsvImporting(true)
+      for (const site of plan.sites) {
+        if (site.lat !== undefined && site.lng !== undefined) {
+          located.push({ ...site, lat: site.lat, lng: site.lng })
+          continue
+        }
+        const hit = await forwardGeocode(site.address ?? '').catch(() => null)
+        if (!hit) {
+          plan.problems.push(`${site.where}: address not found ("${site.address}")`)
+          continue
+        }
+        seedAddressCache(hit.lat, hit.lng, hit.displayName)
+        located.push({ ...site, lat: hit.lat, lng: hit.lng, address: site.address ?? hit.displayName })
+      }
+      setCsvImporting(false)
+      if (!located.some(x => x.type === 'depot') || !located.some(x => x.type === 'order')) {
+        showToast(`Could not load ${fileName}: ${plan.problems.slice(0, 2).join('; ')}`, 'error')
+        return
+      }
+      loadPlan({
+        missionName: plan.missionName || title || fileName.replace(/\.(xlsx|csv)$/i, ''),
+        missionGoal: plan.missionGoal,
+        nodes: toMissionSites(located),
+        trucks: plan.trucks,
+      })
+      const orders = located.filter(x => x.type === 'order').length
+      const fleet = plan.trucks.length
+        ? ` · ${plan.trucks.length} truck(s), ${plan.trucks.reduce((n, t) => n + t.drones, 0)} drone(s)`
+        : ' · fleet unchanged'
+      showToast(
+        plan.problems.length
+          ? `Loaded ${orders} customers${fleet}. Skipped: ${plan.problems.slice(0, 2).join('; ')}${plan.problems.length > 2 ? ` (+${plan.problems.length - 2} more)` : ''}`
+          : `Loaded ${orders} customers${fleet}. Click Edit Plan → Generate Route.`,
+        plan.problems.length ? 'error' : 'success',
+      )
+    } catch (e) {
+      setCsvImporting(false)
+      showToast(`Could not read ${fileName}: ${e instanceof Error ? e.message : String(e)}`, 'error')
+    }
+  }
+
+  const loadExamplePlan = async (example: PlanExample) => {
+    try {
+      const res = await fetch(`/examples/${example.file}`)
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      await importPlanSpreadsheet(await res.blob(), example.file, `${example.title} — ${example.fleet}`)
+    } catch (e) {
+      showToast(`Could not load the example: ${e instanceof Error ? e.message : String(e)}`, 'error')
+    }
+  }
+
   const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
+    if (file && /\.(xlsx|csv)$/i.test(file.name)) {
+      event.target.value = ''
+      void importPlanSpreadsheet(file, file.name)
+      return
+    }
     if (file) {
       const reader = new FileReader()
       reader.onload = e => {
@@ -1323,15 +1394,12 @@ export function BottomPanel() {
                         </>
                       )}
                     </Button>
-                    <Button
-                      size='2'
-                      variant='soft'
+                    <LoadPlanMenu
                       style={{ flex: 1, fontSize: 'clamp(10px, 1.2vw, 14px)', whiteSpace: 'nowrap', overflow: 'hidden' }}
-                      onClick={handleImport}
                       disabled={missionLaunched}
-                    >
-                      <FolderOpen size={14} /> Load Plan
-                    </Button>
+                      onOpenFile={handleImport}
+                      onLoadExample={loadExamplePlan}
+                    />
                   </Flex>
                 )}
 
@@ -1370,7 +1438,7 @@ export function BottomPanel() {
           </Card>
         </div>
         {/* Hidden file inputs */}
-        <input ref={fileInputRef} type='file' accept='.json' onChange={handleFileChange} className='hidden' />
+        <input ref={fileInputRef} type='file' accept='.json,.xlsx,.csv' onChange={handleFileChange} className='hidden' />
         <input ref={csvInputRef} type='file' accept='.csv' onChange={handleCSVImport} className='hidden' />
         <ToastUI />
       </>
@@ -2933,7 +3001,7 @@ export function BottomPanel() {
 
           {/* Hidden file inputs */}
           <input ref={csvInputRef} type='file' accept='.csv' onChange={handleCSVImport} className='hidden' />
-          <input ref={fileInputRef} type='file' accept='.json' onChange={handleFileChange} className='hidden' />
+          <input ref={fileInputRef} type='file' accept='.json,.xlsx,.csv' onChange={handleFileChange} className='hidden' />
         </div>
         <ToastUI />
       </>
@@ -3605,7 +3673,7 @@ export function BottomPanel() {
             </Flex>
           </Card>
         </div>
-        <input ref={fileInputRef} type='file' accept='.json' onChange={handleFileChange} className='hidden' />
+        <input ref={fileInputRef} type='file' accept='.json,.xlsx,.csv' onChange={handleFileChange} className='hidden' />
         <input ref={csvInputRef} type='file' accept='.csv' onChange={handleCSVImport} className='hidden' />
         <ToastUI />
       </>
@@ -3834,15 +3902,12 @@ export function BottomPanel() {
                     </>
                   )}
                 </Button>
-                <Button
-                  size='2'
-                  variant='soft'
+                <LoadPlanMenu
                   style={{ flex: 1, fontSize: 'clamp(10px, 1.2vw, 14px)', whiteSpace: 'nowrap', overflow: 'hidden' }}
-                  onClick={handleImport}
                   disabled={missionLaunched}
-                >
-                  <FolderOpen size={14} /> Load Plan
-                </Button>
+                  onOpenFile={handleImport}
+                  onLoadExample={loadExamplePlan}
+                />
               </Flex>
 
               <IconButton
@@ -4290,7 +4355,7 @@ export function BottomPanel() {
           </Flex>
         </Card>
       </div>
-      <input ref={fileInputRef} type='file' accept='.json' onChange={handleFileChange} className='hidden' />
+      <input ref={fileInputRef} type='file' accept='.json,.xlsx,.csv' onChange={handleFileChange} className='hidden' />
       <input ref={csvInputRef} type='file' accept='.csv' onChange={handleCSVImport} className='hidden' />
       <ToastUI />
     </>
