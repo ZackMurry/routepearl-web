@@ -64,6 +64,9 @@ Updates the current plan after a disruption instead of planning again from the d
   before the current stop, finished / airborne sorties) onto the new remaining routes. Merged routes carry
   `executedStopIndex`, `dronesCarried` (lost drones removed) and sortie `status` (`done` / `in_flight` / `planned`);
   `TruckRoutePath` / `SortieFlightPath` grey out the executed part.
+- On the road, the sim reports `legProgress` / truck position / drone positions (`schedule.observeTruck`); the backend
+  may turn the truck back to the previous stop (merged as a `TruckExcursion` on the route: out and back along the old
+  leg, used by `truckPositionAt` and drawn grey) or land an airborne drone at the start stop (its path is re-pointed).
 - Re-plans chain: lost drones and weather carry forward via `dronesCarried`; road closures stay in `roadClosures` and are
   re-sent every time. `undoReplan` restores the routes and closures before the last re-plan. History is in
   `routes.replanHistory`.

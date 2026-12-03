@@ -14,7 +14,9 @@ import { AlertTriangle, MapPin, Trash2, X } from 'lucide-react'
 import { useFlightPlanner } from '../FlightPlannerContext'
 import { getTruckRouteColor } from '../routeData'
 import { dronesCarried } from '../replan/replanClient'
-import { airborneDronesAt, currentStopAt, fmtClock, SAME_MOMENT_S, TruckSchedule, truckPositionAt } from './schedule'
+import { airborneDronesAt, fmtClock, observeTruck, SAME_MOMENT_S, TruckSchedule, truckPositionAt } from './schedule'
+import type { InFlightObservation } from '../replan/replanClient'
+import type { Point } from '@/lib/types'
 import { DisruptionInput, ReplanRecord } from '@/lib/types'
 
 function useSchedules() {
@@ -216,29 +218,27 @@ export function LiveDisruptionPanel() {
 
   const observeNow = () => {
     const progress: Record<number, number> = {}
-    const inFlight: { truckId: number; droneId: number; minutesUntilLanding: number; delivered: boolean }[] = []
+    const legProgress: Record<number, number> = {}
+    const truckPositions: Record<number, Point> = {}
+    const inFlight: InFlightObservation[] = []
     let ok = true
     schedules.forEach(({ route, schedule }) => {
-      const c = currentStopAt(schedule, simTimeS, route.executedStopIndex ?? 0)
-      if (c === null) ok = false
-      progress[route.truckId] = c ?? 0
-      // The re-planned schedule starts when the truck is at stop c (now, or when
-      // it gets there if it is still driving), so landing times count from then.
-      const untilAtStop = c === null ? 0 : Math.max(0, (schedule.arrive[c] ?? 0) - simTimeS)
-      airborneDronesAt(schedule as TruckSchedule, simTimeS).forEach(d =>
-        inFlight.push({
-          truckId: route.truckId,
-          droneId: d.droneId,
-          minutesUntilLanding: Math.max(0, d.landsInS - untilAtStop) / 60,
-          delivered: d.phase === 'inbound', // already dropped the package and flying back
-        }),
-      )
+      const o = observeTruck(schedule as TruckSchedule, simTimeS, route.executedStopIndex ?? 0)
+      if (o.c === null) ok = false
+      progress[route.truckId] = o.c ?? 0
+      // On the road: the re-planner compares continuing with turning back, and
+      // landing minutes count from now.
+      if (o.legProgress !== undefined) {
+        legProgress[route.truckId] = o.legProgress
+        if (o.position) truckPositions[route.truckId] = o.position
+      }
+      o.inFlight.forEach(d => inFlight.push({ truckId: route.truckId, ...d }))
     })
-    return { progress, inFlight, ok }
+    return { progress, legProgress, truckPositions, inFlight, ok }
   }
 
   const inject = async (disruptions: DisruptionInput[], label: string, resume?: boolean) => {
-    const { progress, inFlight, ok } = observeNow()
+    const { progress, legProgress, truckPositions, inFlight, ok } = observeNow()
     if (!ok) {
       setBanner({ kind: 'error', text: 'A truck is already heading back to the depot; nothing left to re-plan.' })
       return false
@@ -254,13 +254,33 @@ export function LiveDisruptionPanel() {
     setBanner({ kind: 'alert', text: `⚠ ${label} at ${fmtClock(simTimeS)} — ${where}. Re-planning…` })
     const at = fmtClock(simTimeS)
     try {
-      const record = await runReplan({ progress, inFlight, disruptions, strategy: 'warm_start', atS: simTimeS })
+      const record = await runReplan({
+        progress,
+        legProgress,
+        truckPositions,
+        inFlight,
+        disruptions,
+        strategy: 'warm_start',
+        atS: simTimeS,
+      })
       const reassigned = record.trucks.flatMap(t => t.reassignedCustomers)
+      const turned = record.trucks
+        .filter(t => t.startDirection === 'turn_back')
+        .map(t => `${truckLabel(t.truckId)} turns back to ${nodeLabel(t.currentStop)}`)
+      const landings = record.trucks.flatMap(t =>
+        (t.movedLandings ?? []).map(
+          m => `${schedules.length > 1 ? `${truckLabel(t.truckId)} ` : ''}drone ${m.droneId} lands at ${nodeLabel(m.to)} instead of ${nodeLabel(m.from)}`,
+        ),
+      )
       setBanner({
         kind: 'ok',
-        text: `✓ Plan updated in ${record.runtimeS.toFixed(1)} s${
-          reassigned.length ? ` · re-assigned ${reassigned.map(nodeLabel).join(', ')}` : ''
-        }.${resumeAfter ? ' Resuming…' : ' Step on with Next.'}`,
+        text: `✓ Plan updated in ${record.runtimeS.toFixed(1)} s${[
+          ...turned,
+          ...landings,
+          ...(reassigned.length ? [`re-assigned ${reassigned.map(nodeLabel).join(', ')}`] : []),
+        ]
+          .map(x => ` · ${x}`)
+          .join('')}.${resumeAfter ? ' Resuming…' : ' Step on with Next.'}`,
       })
       setLog(prev => [{ at, label, record }, ...prev])
       if (resumeAfter) setTimeout(() => setMissionPausedState(false), 2500)

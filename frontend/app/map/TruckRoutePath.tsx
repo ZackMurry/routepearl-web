@@ -97,6 +97,17 @@ const TruckRoutePath: FC<Props> = ({ route, typeIndex, isMultiTruck }) => {
           interactive={false}
         />
       )}
+      {/* Turn-backs: the stretch driven before the truck turned around (also executed). */}
+      {(route.excursions ?? []).map((e, i) =>
+        e.path.length >= 2 ? (
+          <Polyline
+            key={`excursion-${i}`}
+            positions={e.path}
+            pathOptions={{ color: '#9ca3af', weight: 3, opacity: isDimmed ? 0.3 : 0.8, dashArray: '2 6' }}
+            interactive={false}
+          />
+        ) : null,
+      )}
       {currentStop && (
         <CircleMarker
           center={[currentStop.lat, currentStop.lng]}

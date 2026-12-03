@@ -19,13 +19,15 @@ import {
 import { pointMatchesNode } from '@/lib/util'
 import { apiUrl } from '@/lib/api'
 import { getGeneratedTruckRoutes, normalizeRouteResponse } from './routeData'
-import { applyReplanResponse, describeDisruption, requestReplan, routeSupportsReplan } from './replan/replanClient'
+import { applyReplanResponse, describeDisruption, InFlightObservation, requestReplan, routeSupportsReplan } from './replan/replanClient'
 import { buildSchedule, MissionEvent, missionEvents as buildMissionEvents, SAME_MOMENT_S, TruckSchedule } from './sim/schedule'
 
 export interface RunReplanArgs {
   progress: Record<number, number>
   minutesUntilLanding?: Record<string, number>
-  inFlight?: { truckId: number; droneId: number; minutesUntilLanding: number; delivered: boolean }[]
+  inFlight?: InFlightObservation[]
+  legProgress?: Record<number, number> // trucks on the road: fraction of the current leg driven
+  truckPositions?: Record<number, Point>
   disruptions: DisruptionInput[]
   strategy: ReplanStrategy
   maxIterations?: number

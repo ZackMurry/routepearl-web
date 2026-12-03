@@ -32,7 +32,7 @@ const distM = (a: Point, b: Point) => {
   return 2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h))
 }
 
-interface Path {
+export interface Path {
   pts: Point[]
   cum: number[] // cumulative metres
   total: number
@@ -71,8 +71,17 @@ export interface SortieTiming {
   customerId?: string
 }
 
+interface Excursion {
+  stopIndex: number
+  leftAt: number
+  turnAt: number
+  backAt: number
+  path: Path
+}
+
 export interface TruckSchedule {
   truckId: number
+  excursions: Excursion[] // turn-backs (see GeneratedTruckRoute.excursions)
   arrive: number[] // per stop, seconds from mission start
   depart: number[]
   served: number[] // when the truck's delivery at the stop is complete (= arrive at non-customers)
@@ -113,6 +122,7 @@ export function buildSchedule(route: GeneratedTruckRoute): TruckSchedule {
     ]
   })
   const customerStop = (i: number) => i > 0 && i < n - 1
+  const excursions: Excursion[] = (route.excursions ?? []).map(e => ({ ...e, path: makePath(e.path) }))
 
   const st = route.stopTimes
   const fromOptimizer =
@@ -122,7 +132,7 @@ export function buildSchedule(route: GeneratedTruckRoute): TruckSchedule {
     const depart = [...st.depart]
     const served = arrive.map((a, i) => (customerStop(i) ? Math.min(a + TRUCK_SERVICE_S, depart[i]) : a))
     const endT = Math.max(depart[n - 1] ?? 0, ...sorties.map(s => s.landT))
-    return { truckId: route.truckId, arrive, depart, served, legs, sorties, endT, fromOptimizer }
+    return { truckId: route.truckId, excursions, arrive, depart, served, legs, sorties, endT, fromOptimizer }
   }
 
   const truckMps = (TRUCK_KMH * 1000) / 3600
@@ -152,7 +162,7 @@ export function buildSchedule(route: GeneratedTruckRoute): TruckSchedule {
     // at stop i only depend on launches at earlier stops.
   }
   const endT = Math.max(depart[n - 1] ?? 0, ...sorties.map(s => s.landT))
-  return { truckId: route.truckId, arrive, depart, served, legs, sorties, endT, fromOptimizer: false }
+  return { truckId: route.truckId, excursions, arrive, depart, served, legs, sorties, endT, fromOptimizer: false }
 }
 
 const stopPoint = (s: TruckSchedule, i: number): Point | null => {
@@ -161,9 +171,25 @@ const stopPoint = (s: TruckSchedule, i: number): Point | null => {
   return prev ? prev.pts[prev.pts.length - 1] : null
 }
 
+/** The part of a path from its start up to `metres` along it. */
+export const pathUpTo = (p: Path, metres: number): Point[] => {
+  if (p.pts.length === 0) return []
+  const out = [p.pts[0]]
+  for (let i = 1; i < p.pts.length && p.cum[i] < metres; i++) out.push(p.pts[i])
+  out.push(pointAt(p, Math.min(metres, p.total)))
+  return out
+}
+
 export function truckPositionAt(s: TruckSchedule, t: number): Point | null {
   const n = s.arrive.length
   if (n === 0) return null
+  // Turned back to a stop it had left: out along the excursion path and back.
+  for (const e of s.excursions) {
+    if (t < e.leftAt || t >= e.backAt) continue
+    const out = t < e.turnAt
+    const f = out ? (t - e.leftAt) / (e.turnAt - e.leftAt || 1) : 1 - (t - e.turnAt) / (e.backAt - e.turnAt || 1)
+    return pointAt(e.path, f * e.path.total)
+  }
   for (let i = 0; i < n; i++) {
     if (i > 0 && t < s.arrive[i]) {
       // driving leg i-1 -> i
@@ -181,6 +207,8 @@ export interface DroneState {
   pos: Point
   phase: 'outbound' | 'delivering' | 'inbound'
   landsInS: number
+  flownS: number // time in the air on this sortie, not counting the stop at the customer
+  sortieIndex: number
   customerId?: string
 }
 
@@ -188,14 +216,16 @@ export function airborneDronesAt(s: TruckSchedule, t: number): DroneState[] {
   const out: DroneState[] = []
   for (const so of s.sorties) {
     if (t < so.launchT || t >= so.landT) continue
+    const base = { droneId: so.droneId, landsInS: so.landT - t, customerId: so.customerId, sortieIndex: so.sortieIndex }
+    const flownS = t - so.launchT - Math.max(0, Math.min(t, so.leaveCustomerT) - so.atCustomerT)
     if (t < so.atCustomerT) {
       const f = (t - so.launchT) / (so.atCustomerT - so.launchT || 1)
-      out.push({ droneId: so.droneId, pos: pointAt(so.outbound, f * so.outbound.total), phase: 'outbound', landsInS: so.landT - t, customerId: so.customerId })
+      out.push({ ...base, flownS, pos: pointAt(so.outbound, f * so.outbound.total), phase: 'outbound' })
     } else if (t < so.leaveCustomerT) {
-      out.push({ droneId: so.droneId, pos: so.outbound.pts[so.outbound.pts.length - 1], phase: 'delivering', landsInS: so.landT - t, customerId: so.customerId })
+      out.push({ ...base, flownS, pos: so.outbound.pts[so.outbound.pts.length - 1], phase: 'delivering' })
     } else {
       const f = (t - so.leaveCustomerT) / (so.landT - so.leaveCustomerT || 1)
-      out.push({ droneId: so.droneId, pos: pointAt(so.inbound, f * so.inbound.total), phase: 'inbound', landsInS: so.landT - t, customerId: so.customerId })
+      out.push({ ...base, flownS, pos: pointAt(so.inbound, f * so.inbound.total), phase: 'inbound' })
     }
   }
   return out
@@ -218,6 +248,41 @@ export function currentStopAt(s: TruckSchedule, t: number, executed = 0): number
   if (c < n && t >= s.arrive[c] && s.sorties.some(so => so.launchIdx === c && t > so.launchT)) c += 1
   c = Math.max(c, executed)
   return c >= n - 1 ? null : c
+}
+
+export interface TruckObservation {
+  c: number | null // stop index to report (see currentStopAt); null = nothing left to re-plan
+  // Set while the truck is on the road to stop c (or still parked at c - 1 after a drone
+  // left it): the fraction of leg c-1 -> c driven. The re-planner may then turn it back.
+  legProgress?: number
+  position: Point | null
+  inFlight: {
+    droneId: number
+    minutesUntilLanding: number // from now
+    delivered: boolean
+    lat: number
+    lon: number
+    minutesFlown: number
+  }[]
+}
+
+/** What the re-planner needs to know about one truck and its drones at time t. */
+export function observeTruck(s: TruckSchedule, t: number, executed = 0): TruckObservation {
+  const c = currentStopAt(s, t, executed)
+  let legProgress: number | undefined
+  if (c !== null && c >= 1 && t < s.arrive[c]) {
+    const from = s.depart[c - 1]
+    legProgress = t <= from ? 0 : Math.min(0.999, (t - from) / (s.arrive[c] - from || 1))
+  }
+  const inFlight = airborneDronesAt(s, t).map(d => ({
+    droneId: d.droneId,
+    minutesUntilLanding: Math.max(0, d.landsInS) / 60,
+    delivered: d.phase === 'inbound', // already dropped the package and flying back
+    lat: d.pos.lat,
+    lon: d.pos.lng,
+    minutesFlown: Math.max(0, d.flownS) / 60,
+  }))
+  return { c, legProgress, position: truckPositionAt(s, t), inFlight }
 }
 
 /** Minutes until each airborne drone lands, keyed `${truckId}:${droneId}`. */

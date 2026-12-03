@@ -196,6 +196,18 @@ export interface GeneratedTruckRoute {
   // Planned arrival / departure at each stop (seconds from mission start), aligned with stopIds.
   // From the optimizer's schedule, so the simulation and the itinerary use the times it optimized.
   stopTimes?: { arrive: number[]; depart: number[] }
+  // Turn-backs: a re-plan sent the truck back to stopIds[stopIndex] after it had left it.
+  // From leftAt it drove out along `path` (from that stop), turned at turnAt and was back
+  // at backAt. The stop's arrive / depart are its first arrival and its final departure.
+  excursions?: TruckExcursion[]
+}
+
+export interface TruckExcursion {
+  stopIndex: number
+  leftAt: number
+  turnAt: number
+  backAt: number
+  path: Point[]
 }
 
 export interface RoadClosure {
@@ -231,6 +243,10 @@ export interface ReplanTruckSummary {
   blockedLegs: string[][]
   alnsError: string | null
   runtimeS: number
+  // Truck on the road at the re-plan: did it continue to the next stop or turn back?
+  startDirection?: 'at_stop' | 'continue' | 'turn_back'
+  // Airborne drones sent to a different landing stop than planned (battery permitting).
+  movedLandings?: { droneId: number; from: string; to: string }[]
 }
 
 export interface ReplanRecord {
