@@ -7,7 +7,7 @@ import TextMarker from '@/components/TextMarker'
 import NumberedMarker from '@/components/NumberedMarker'
 import { useFlightPlanner } from './FlightPlannerContext'
 import { HAZARD_COLORS, NODE_COLORS } from '@/lib/constants'
-import { Circle as LucideCircle, Warehouse, LucideIcon, LucideProps, MapPin, Zap } from 'lucide-react'
+import { Circle as LucideCircle, Warehouse, LucideIcon, LucideProps, Zap } from 'lucide-react'
 
 interface Props {
   node: MissionSite
@@ -24,7 +24,7 @@ const MissionSiteMarker: FC<Props> = ({ node }) => {
   // Nodes are draggable only when both plot modes are OFF
 
   // Helper function: Get ALL sortie info for a node (a node can have multiple roles)
-  const { updateNode, removeNode, truckRoute, droneRoutes, truckStops, plotModeOrder, plotModeNodes, selectedNodeId, setSelectedNodeId, isFlightPlannerMode, requestFocusNode } = useFlightPlanner()
+  const { updateNode, removeNode, truckRoute, droneRoutes, truckStops, plotModeOrder, plotModeNodes, selectedNodeId, setSelectedNodeId, isFlightPlannerMode, requestFocusNode, missionLaunched, seekToNode } = useFlightPlanner()
 
   const isDroneDelivery = useMemo(
     () =>
@@ -64,9 +64,11 @@ const MissionSiteMarker: FC<Props> = ({ node }) => {
       clickTimer.current = setTimeout(() => {
         clickTimer.current = null
         setSelectedNodeId(selectedNodeId === node.id ? null : node.id)
+        // During a mission, clicking a stop / order jumps the simulation to that moment.
+        if (missionLaunched) seekToNode(node.id)
       }, 250)
     }
-  }, [plotModeOrder, plotModeNodes, node.id, selectedNodeId, setSelectedNodeId, requestFocusNode])
+  }, [plotModeOrder, plotModeNodes, node.id, selectedNodeId, setSelectedNodeId, requestFocusNode, missionLaunched, seekToNode])
 
   const getAllSortieInfo = (node: MissionSite): Array<{ type: 'launch' | 'return' | 'delivery'; sortieNumber: number }> => {
     const sortieInfos: Array<{ type: 'launch' | 'return' | 'delivery'; sortieNumber: number }> = []
@@ -104,10 +106,6 @@ const MissionSiteMarker: FC<Props> = ({ node }) => {
       icon: ((props: LucideProps) => <Zap color='#f97316' {...props} />) as LucideIcon,
       anchor: [0.5, 0.5] as [number, number],
       size: 20,
-    },
-    waypoint: {
-      icon: MapPin,
-      anchor: [0.5, 1.0] as [number, number],
     },
     hazard: null,
   }[node.type]
@@ -165,7 +163,7 @@ const MissionSiteMarker: FC<Props> = ({ node }) => {
         <TextMarker
           position={[node.lat, node.lng]}
           text={`${node.siteId}`}
-          offset={node.type === 'waypoint' ? [4, -30] : [4, -17]}
+          offset={[4, -17]}
           style={{
             backgroundColor: '#1f2937',
             color: 'white',

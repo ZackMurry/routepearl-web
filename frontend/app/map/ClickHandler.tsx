@@ -40,13 +40,13 @@ const ClickHandler = () => {
           label: `Order ${missionConfig.nodes.filter(n => n.type === 'order').length + 1}`,
         }
       } else {
-        // Nodes plot mode - create waypoint nodes
+        // Nodes plot mode - new mission sites are stations (change the type in the Mission Sites list)
         newNode = {
           id: `node-${Date.now()}`,
-          type: 'waypoint',
+          type: 'station',
           lat: e.latlng.lat,
           lng: e.latlng.lng,
-          label: `Waypoint ${missionConfig.nodes.filter(n => n.type === 'waypoint').length + 1}`,
+          label: `Station ${missionConfig.nodes.filter(n => n.type === 'station').length + 1}`,
         }
       }
 

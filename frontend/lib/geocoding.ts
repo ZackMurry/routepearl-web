@@ -185,7 +185,6 @@ export function nodeTypeToCsvTag(type: string): string | null {
     case 'depot': return 'depot'
     case 'station': return 'charging station'
     case 'hazard': return 'hazard'
-    case 'waypoint': return null // waypoints not exported
     default: return null
   }
 }

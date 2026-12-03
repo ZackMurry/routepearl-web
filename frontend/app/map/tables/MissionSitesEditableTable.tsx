@@ -24,7 +24,6 @@ const TYPE_COLORS: Record<string, string> = {
   depot: '#3b82f6',
   station: '#f97316',
   hazard: '#ef4444',
-  waypoint: '#8b5cf6',
 }
 
 const MissionSitesEditableTable: FC<Props> = ({
@@ -98,7 +97,6 @@ const MissionSitesEditableTable: FC<Props> = ({
                     <Select.Content>
                       <Select.Item value="depot">Depot</Select.Item>
                       <Select.Item value="station">Station</Select.Item>
-                      <Select.Item value="waypoint">Waypoint</Select.Item>
                       <Select.Item value="hazard">Hazard</Select.Item>
                     </Select.Content>
                   </Select.Root>

@@ -24,6 +24,7 @@ import {
   Maximize2,
   Minimize2,
   Play,
+  StepForward,
   Pause,
   Square,
   Save,
@@ -146,7 +147,8 @@ export function BottomPanel() {
     launchMission,
     pauseMission,
     stopMission,
-    hasUnassignedWaypoints,
+    startStepThrough,
+    seekSim,
     hasUnroutedNodes,
     mapCenter,
     replanSupported,
@@ -537,7 +539,7 @@ export function BottomPanel() {
 
     for (const node of missionConfig.nodes) {
       const tag = nodeTypeToCsvTag(node.type)
-      if (!tag) continue // skip waypoints
+      if (!tag) continue
 
       // Use cached street address if available, otherwise fall back to lat,lng
       const addr = node.address || `${node.lat},${node.lng}`
@@ -567,7 +569,7 @@ export function BottomPanel() {
   const handleAddMissionSite = () => {
     const newNode: MissionSite = {
       id: `node-${Date.now()}`,
-      type: 'waypoint',
+      type: 'station',
       lat: mapCenter.lat,
       lng: mapCenter.lng,
     }
@@ -1088,13 +1090,11 @@ export function BottomPanel() {
                         size='1'
                         style={{ fontSize: '10px', flexShrink: 0 }}
                         color={
-                          hasUnassignedWaypoints ? 'red' : hasRoute ? 'green' : orderNodes.length > 0 ? 'orange' : 'gray'
+                          hasRoute ? 'green' : orderNodes.length > 0 ? 'orange' : 'gray'
                         }
                         variant={hasRoute ? 'soft' : 'outline'}
                       >
-                        {hasUnassignedWaypoints
-                          ? 'Blocked'
-                          : hasRoute
+                        {hasRoute
                             ? 'Route Ready'
                             : orderNodes.length > 0
                               ? 'Route Required'
@@ -1216,12 +1216,10 @@ export function BottomPanel() {
                       style={{ paddingLeft: '16px', paddingRight: '16px' }}
                       onClick={generateRoute}
                       loading={isGeneratingRoute}
-                      disabled={!canGenerateRoute || hasUnassignedWaypoints || isGeneratingRoute}
+                      disabled={!canGenerateRoute || isGeneratingRoute}
                       title={
                         !canGenerateRoute
                           ? 'Requires at least 1 depot and 1 order'
-                          : hasUnassignedWaypoints
-                            ? 'Assign all waypoints a type first'
                             : 'Generate Optimal Route'
                       }
                     >
@@ -1242,6 +1240,16 @@ export function BottomPanel() {
                         title={hasUnroutedNodes ? 'Unrouted points exist' : 'Launch Mission'}
                       >
                         <Play size={14} /> Launch
+                      </Button>
+                      <Button
+                        size='2'
+                        color='green'
+                        variant='soft'
+                        disabled={!missionConfig.nodes.length || (truckRoute.length === 0 && droneRoutes.length === 0) || hasUnroutedNodes || missionLaunched}
+                        onClick={startStepThrough}
+                        title='Walk through the mission one event at a time (truck arrives / leaves, drone launches / delivers / lands)'
+                      >
+                        <StepForward size={14} /> Step through
                       </Button>
                       <Button size='2' color='orange' variant='soft' disabled={!missionLaunched} onClick={pauseMission}>
                         <Pause size={14} /> {missionPaused ? 'Resume' : 'Pause'}
@@ -1485,12 +1493,10 @@ export function BottomPanel() {
                     <Badge
                       size='1'
                       style={{ fontSize: '10px', flexShrink: 0 }}
-                      color={hasUnassignedWaypoints ? 'red' : hasRoute ? 'green' : orderNodes.length > 0 ? 'orange' : 'gray'}
+                      color={hasRoute ? 'green' : orderNodes.length > 0 ? 'orange' : 'gray'}
                       variant={hasRoute ? 'soft' : 'outline'}
                     >
-                      {hasUnassignedWaypoints
-                        ? 'Blocked'
-                        : hasRoute
+                      {hasRoute
                           ? 'Route Ready'
                           : orderNodes.length > 0
                             ? 'Route Required'
@@ -1541,12 +1547,10 @@ export function BottomPanel() {
                   style={{ paddingLeft: '16px', paddingRight: '16px' }}
                   onClick={generateRoute}
                   loading={isGeneratingRoute}
-                  disabled={!canGenerateRoute || hasUnassignedWaypoints || isGeneratingRoute}
+                  disabled={!canGenerateRoute || isGeneratingRoute}
                   title={
                     !canGenerateRoute
                       ? 'Requires at least 1 depot and 1 order'
-                      : hasUnassignedWaypoints
-                        ? 'Assign all waypoints a type first'
                         : 'Generate Optimal Route'
                   }
                 >
@@ -2519,7 +2523,6 @@ export function BottomPanel() {
                                           <Select.Content>
                                             <Select.Item value='depot'>Depot</Select.Item>
                                             <Select.Item value='station'>Station</Select.Item>
-                                            <Select.Item value='waypoint'>Waypoint</Select.Item>
                                             <Select.Item value='hazard'>Hazard</Select.Item>
                                           </Select.Content>
                                         </Select.Root>
@@ -2677,7 +2680,7 @@ export function BottomPanel() {
                           {missionSites.length === 0 && (
                             <Box className='text-center p-6 bg-gray-50 rounded'>
                               <Text size='2' color='gray'>
-                                No mission sites added yet. Click &quot;Add Node&quot; to add depots, stations, waypoints, or
+                                No mission sites added yet. Click &quot;Add Node&quot; to add depots, stations, or
                                 hazards.
                               </Text>
                             </Box>
@@ -3252,6 +3255,7 @@ export function BottomPanel() {
                     vehicleFilter={vehicleFilter}
                     onVehicleFilterChange={setVehicleFilter}
                     onStopClick={stop => {
+                      if (missionLaunched) seekSim(stop.time)
                       if (stop.nodeId) {
                         setSelectedNodeId(selectedNodeId === stop.nodeId ? null : stop.nodeId)
                         setSelectedRouteId(null)
@@ -3559,7 +3563,7 @@ export function BottomPanel() {
                         {missionSites.length === 0 && (
                           <Box className='text-center p-6 bg-gray-50 rounded' style={{ gridColumn: '1 / -1' }}>
                             <Text size='2' color='gray'>
-                              No mission sites (depots, stations, waypoints, hazards) defined.
+                              No mission sites (depots, stations, hazards) defined.
                             </Text>
                           </Box>
                         )}
@@ -3778,6 +3782,16 @@ export function BottomPanel() {
                 >
                   <Play size={14} /> Launch
                 </Button>
+                <Button
+                  size='2'
+                  color='green'
+                  variant='soft'
+                  disabled={!missionConfig.nodes.length || (truckRoute.length === 0 && droneRoutes.length === 0) || hasUnroutedNodes || missionLaunched}
+                  onClick={startStepThrough}
+                  title='Walk through the mission one event at a time (truck arrives / leaves, drone launches / delivers / lands)'
+                >
+                  <StepForward size={14} /> Step through
+                </Button>
                 <Button size='2' color='orange' variant='soft' disabled={!missionLaunched} onClick={pauseMission}>
                   <Pause size={14} /> {missionPaused ? 'Resume' : 'Pause'}
                 </Button>
@@ -3932,6 +3946,7 @@ export function BottomPanel() {
                   vehicleFilter={vehicleFilter}
                   onVehicleFilterChange={setVehicleFilter}
                   onStopClick={stop => {
+                    if (missionLaunched) seekSim(stop.time)
                     if (stop.nodeId) {
                       setSelectedNodeId(selectedNodeId === stop.nodeId ? null : stop.nodeId)
                       setSelectedRouteId(null)
@@ -4583,7 +4598,6 @@ function getNodeTypeColor(type: string): 'blue' | 'green' | 'orange' | 'purple' 
     depot: 'blue' as const,
     order: 'green' as const,
     station: 'orange' as const,
-    waypoint: 'purple' as const,
     hazard: 'red' as const,
   }
   return colors[type as keyof typeof colors] || 'blue'

@@ -2,7 +2,7 @@ export type Point = { lat: number; lng: number }
 export type TruckPowerType = 'gas' | 'electric'
 
 // Flight Planner Types
-export type NodeType = 'depot' | 'order' | 'station' | 'waypoint' | 'hazard'
+export type NodeType = 'depot' | 'order' | 'station' | 'hazard'
 
 export interface MissionSite extends Point {
   id: string
@@ -48,7 +48,7 @@ export interface RouteTimingSegment {
  */
 export interface TruckNodeTiming {
   nodeId: string
-  nodeType: 'depot' | 'order' | 'station' | 'waypoint'
+  nodeType: 'depot' | 'order' | 'station'
   arrivalTimeMinutes: number // Minutes from mission start
   departureTimeMinutes: number // Minutes from mission start
   serviceTimeMinutes: number // Time spent at node

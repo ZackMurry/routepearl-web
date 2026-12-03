@@ -20,6 +20,7 @@ import { pointMatchesNode } from '@/lib/util'
 import { apiUrl } from '@/lib/api'
 import { getGeneratedTruckRoutes, normalizeRouteResponse } from './routeData'
 import { applyReplanResponse, describeDisruption, requestReplan, routeSupportsReplan } from './replan/replanClient'
+import { buildSchedule, MissionEvent, missionEvents as buildMissionEvents, SAME_MOMENT_S, TruckSchedule } from './sim/schedule'
 
 export interface RunReplanArgs {
   progress: Record<number, number>
@@ -123,7 +124,6 @@ interface FlightPlannerContextType {
   // Route generation
   generateRoute: () => Promise<void>
   isGeneratingRoute: boolean
-  hasUnassignedWaypoints: boolean
   hasUnroutedNodes: boolean
 
   // Mission launch
@@ -156,6 +156,14 @@ interface FlightPlannerContextType {
   simSpeed: number
   setSimSpeed: (speed: number) => void
   setMissionPausedState: (paused: boolean) => void
+
+  // Step-through mode: the same simulation, paused, moved event by event.
+  missionSchedules: { route: GeneratedTruckRoute; schedule: TruckSchedule }[]
+  missionEvents: MissionEvent[]
+  startStepThrough: () => void
+  seekSim: (t: number) => void // jump the mission clock (pauses)
+  stepSim: (direction: 1 | -1) => void // next / previous event
+  seekToNode: (nodeId: string) => void // jump to when a stop is reached / an order delivered
 }
 
 const FlightPlannerContext = createContext<FlightPlannerContextType | undefined>(undefined)
@@ -510,8 +518,14 @@ export function FlightPlannerProvider({ children }: { children: ReactNode }) {
   }
 
   const loadMission = (mission: Mission) => {
+    // Older missions may contain untyped "waypoint" sites: they load as stations.
+    const nodes = mission.config.nodes.map(n =>
+      (n.type as string) === 'waypoint'
+        ? { ...n, type: 'station' as const, label: n.label?.replace(/^Waypoint/, 'Station') }
+        : n,
+    )
     // Assign missing IDs to any nodes that don't have them
-    const nodesWithIds = assignMissingNodeIds(mission.config.nodes)
+    const nodesWithIds = assignMissingNodeIds(nodes)
     const configWithIds = {
       ...mission.config,
       nodes: nodesWithIds,
@@ -615,6 +629,39 @@ export function FlightPlannerProvider({ children }: { children: ReactNode }) {
     console.log('Mission launched:', missionConfig.missionName)
   }
 
+  // Step-through: launch paused at the start; Next / Prev move between events.
+  const startStepThrough = () => {
+    launchMission()
+    setSimTimeS(0)
+    setMissionPaused(true)
+  }
+
+  const seekSim = (t: number) => {
+    if (!missionLaunched) launchMission()
+    setMissionPaused(true)
+    setSimTimeS(Math.max(0, t))
+  }
+
+  const stepSim = (direction: 1 | -1) => {
+    const times = missionEvents.map(e => e.t)
+    const target =
+      direction > 0
+        ? times.find(t => t > simTimeS + SAME_MOMENT_S)
+        : [...times].reverse().find(t => t < simTimeS - SAME_MOMENT_S)
+    seekSim(target ?? (direction > 0 ? Math.max(simTimeS, ...times) : 0))
+  }
+
+  // Map / itinerary click: the moment an order is delivered, or the truck reaches the stop
+  // (the next visit after now, for a stop visited twice such as the depot).
+  const seekToNode = (nodeId: string) => {
+    const hits = missionEvents.filter(e => e.nodeId === nodeId && (e.kind === 'deliver' || e.kind === 'arrive'))
+    const pool = hits.length ? hits : missionEvents.filter(e => e.nodeId === nodeId)
+    if (!pool.length) return
+    const delivery = pool.find(e => e.kind === 'deliver' || e.text.endsWith('and delivers'))
+    const next = pool.find(e => e.t > simTimeS + SAME_MOMENT_S)
+    seekSim((delivery ?? next ?? pool[0]).t)
+  }
+
   // Pause/resume mission
   const pauseMission = () => {
     if (!missionLaunched) return
@@ -646,7 +693,6 @@ export function FlightPlannerProvider({ children }: { children: ReactNode }) {
   }
 
   // Generate route using backend API
-  const hasUnassignedWaypoints = missionConfig.nodes.some(n => n.type === 'waypoint')
 
   // Check if any routable nodes aren't covered by the current routes
   const hasUnroutedNodes = React.useMemo(() => {
@@ -673,7 +719,7 @@ export function FlightPlannerProvider({ children }: { children: ReactNode }) {
   }, [missionConfig.nodes, truckStops, truckRoute, droneRoutes])
 
   const generateRoute = async () => {
-    if (missionConfig.nodes.length < 2 || hasUnassignedWaypoints) {
+    if (missionConfig.nodes.length < 2) {
       updateMissionConfig({ routes: undefined })
       return
     }
@@ -683,7 +729,7 @@ export function FlightPlannerProvider({ children }: { children: ReactNode }) {
     const orders = missionConfig.nodes.filter(n => n.type === 'order')
     const stations = missionConfig.nodes.filter(n => n.type === 'station')
 
-    // If no explicit depots, use first waypoint
+    // If no explicit depots, use the first node
     const finalDepots = depots.length > 0 ? depots : [missionConfig.nodes[0]]
     const finalOrders =
       orders.length > 0 ? orders : missionConfig.nodes.filter(n => !finalDepots.includes(n) && n.type !== 'hazard')
@@ -771,6 +817,21 @@ export function FlightPlannerProvider({ children }: { children: ReactNode }) {
     if (node.type === 'order' && node.orderId !== undefined) return `Order ${node.orderId}`
     return node.label || nodeId
   }
+
+  // One timetable per truck (sim/schedule.ts): the simulation, the itinerary and stepping all use it.
+  const missionSchedules = React.useMemo(
+    () =>
+      generatedTruckRoutes
+        .filter(r => r.stopIds && r.stopIds.length >= 2)
+        .map(r => ({ route: r, schedule: buildSchedule(r) })),
+    [generatedTruckRoutes],
+  )
+  const missionEvents = React.useMemo(
+    () => buildMissionEvents(missionSchedules, truckLabel, nodeLabel),
+    // labels only depend on the routes and the nodes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [missionSchedules, missionConfig.nodes],
+  )
 
   const addRoadClosure = (closure: Omit<RoadClosure, 'id'>) =>
     setRoadClosures(prev => [...prev, { ...closure, id: `closure-${Date.now()}-${Math.random().toString(36).slice(2, 6)}` }])
@@ -868,7 +929,6 @@ export function FlightPlannerProvider({ children }: { children: ReactNode }) {
     fitBoundsCounter,
     generateRoute,
     isGeneratingRoute,
-    hasUnassignedWaypoints,
     hasUnroutedNodes,
     missionLaunched,
     missionPaused,
@@ -895,6 +955,12 @@ export function FlightPlannerProvider({ children }: { children: ReactNode }) {
     simSpeed,
     setSimSpeed,
     setMissionPausedState: (paused: boolean) => setMissionPaused(paused),
+    missionSchedules,
+    missionEvents,
+    startStepThrough,
+    seekSim,
+    stepSim,
+    seekToNode,
   }
 
   return <FlightPlannerContext.Provider value={value}>{children}</FlightPlannerContext.Provider>

@@ -2,7 +2,7 @@
 
 import React, { FC, useMemo } from 'react'
 import { Flex, IconButton, ScrollArea } from '@radix-ui/themes'
-import { House, Zap, AlertTriangle, MapPin, MapPinned, Hash } from 'lucide-react'
+import { House, Zap, AlertTriangle, MapPinned, Hash } from 'lucide-react'
 import { MissionSite } from '@/lib/types'
 import { formatDistance, formatDuration } from '../timeline/timeline.types'
 
@@ -10,7 +10,6 @@ const NODE_TYPE_CONFIG: Record<string, { color: 'blue' | 'orange' | 'red' | 'pur
   depot: { color: 'blue', icon: House, accentColor: '#3b82f6' },
   station: { color: 'orange', icon: Zap, accentColor: '#f97316' },
   hazard: { color: 'red', icon: AlertTriangle, accentColor: '#ef4444' },
-  waypoint: { color: 'purple', icon: MapPin, accentColor: '#8b5cf6' },
 }
 
 interface Props {
@@ -60,7 +59,7 @@ const MissionSitesTable: FC<Props> = ({ nodes, displayMode, geocodingLoading, no
         </thead>
         <tbody>
           {nodes.map((node) => {
-            const config = NODE_TYPE_CONFIG[node.type] || NODE_TYPE_CONFIG.waypoint
+            const config = NODE_TYPE_CONFIG[node.type] || NODE_TYPE_CONFIG.station
             const Icon = config.icon
             const isLoading = geocodingLoading.get(node.id) || false
             const rowDisplayMode = getDisplayMode ? getDisplayMode(node.id) : displayMode

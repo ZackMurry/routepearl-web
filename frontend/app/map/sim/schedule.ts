@@ -242,3 +242,54 @@ export const fmtClock = (sec: number) => {
   const ss = s % 60
   return `${h > 0 ? `${h}:` : ''}${String(m).padStart(h > 0 ? 2 : 1, '0')}:${String(ss).padStart(2, '0')}`
 }
+
+export type MissionEventKind = 'arrive' | 'depart' | 'launch' | 'deliver' | 'land'
+
+/** One moment the step-through mode can stop at. */
+export interface MissionEvent {
+  t: number
+  kind: MissionEventKind
+  truckId: number
+  text: string
+  nodeId?: string // the stop or customer the event happens at
+}
+
+/**
+ * Every event of the mission in time order: trucks arriving at / leaving stops,
+ * drones launching, delivering and landing. Drives the Next / Prev buttons.
+ */
+export function missionEvents(
+  items: { route: GeneratedTruckRoute; schedule: TruckSchedule }[],
+  truckLabel: (truckId: number) => string,
+  nodeLabel: (nodeId: string) => string,
+): MissionEvent[] {
+  const out: MissionEvent[] = []
+  const multi = items.length > 1
+  for (const { route, schedule: s } of items) {
+    const ids = route.stopIds ?? []
+    const n = ids.length
+    const truck = multi ? truckLabel(route.truckId) : 'Truck'
+    const drone = (d: number) => (multi ? `${truckLabel(route.truckId)} drone ${d}` : `Drone ${d}`)
+    const add = (t: number, kind: MissionEventKind, text: string, nodeId?: string) =>
+      out.push({ t, kind, truckId: route.truckId, text, nodeId })
+    for (let i = 0; i < n; i++) {
+      const at = nodeLabel(ids[i])
+      if (i > 0) {
+        const customer = i < n - 1 && s.served[i] > s.arrive[i]
+        add(s.arrive[i], 'arrive', i === n - 1 ? `${truck} returns to ${at}` : `${truck} arrives at ${at}${customer ? ' and delivers' : ''}`, ids[i])
+      }
+      if (i < n - 1) add(s.depart[i], 'depart', `${truck} leaves ${at}`, ids[i])
+    }
+    for (const t of s.sorties) {
+      const customer = t.customerId ? nodeLabel(t.customerId) : 'customer'
+      add(t.launchT, 'launch', `${drone(t.droneId)} launches from ${nodeLabel(ids[t.launchIdx])} → ${customer}`, ids[t.launchIdx])
+      add(t.atCustomerT, 'deliver', `${drone(t.droneId)} delivers ${customer}`, t.customerId)
+      add(t.landT, 'land', `${drone(t.droneId)} lands on the truck at ${nodeLabel(ids[t.recoveryIdx])}`, ids[t.recoveryIdx])
+    }
+  }
+  const order: Record<MissionEventKind, number> = { land: 0, arrive: 1, deliver: 2, launch: 3, depart: 4 }
+  return out.sort((a, b) => a.t - b.t || order[a.kind] - order[b.kind])
+}
+
+/** Events within half a second of each other happen "at the same moment" for stepping. */
+export const SAME_MOMENT_S = 0.5

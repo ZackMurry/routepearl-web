@@ -14,18 +14,11 @@ import { AlertTriangle, MapPin, Trash2, X } from 'lucide-react'
 import { useFlightPlanner } from '../FlightPlannerContext'
 import { getTruckRouteColor } from '../routeData'
 import { dronesCarried } from '../replan/replanClient'
-import { airborneDronesAt, buildSchedule, currentStopAt, fmtClock, TruckSchedule, truckPositionAt } from './schedule'
+import { airborneDronesAt, currentStopAt, fmtClock, SAME_MOMENT_S, TruckSchedule, truckPositionAt } from './schedule'
 import { DisruptionInput, ReplanRecord } from '@/lib/types'
 
 function useSchedules() {
-  const { generatedTruckRoutes } = useFlightPlanner()
-  return useMemo(
-    () =>
-      generatedTruckRoutes
-        .filter(r => r.stopIds && r.stopIds.length >= 2)
-        .map(r => ({ route: r, schedule: buildSchedule(r) })),
-    [generatedTruckRoutes],
-  )
+  return useFlightPlanner().missionSchedules
 }
 
 const truckIcon = (color: string, label: string) =>
@@ -89,6 +82,60 @@ export function SimVehicles() {
   )
 }
 
+/** Prev / Next through mission events, with what happens at the current moment. */
+function StepControls({
+  events,
+  t,
+  onStep,
+  disabled,
+}: {
+  events: { t: number; text: string }[]
+  t: number
+  onStep: (direction: 1 | -1) => void
+  disabled: boolean
+}) {
+  const now = events.filter(e => Math.abs(e.t - t) <= SAME_MOMENT_S)
+  const next = events.find(e => e.t > t + SAME_MOMENT_S)
+  const index = events.filter(e => e.t <= t + SAME_MOMENT_S).length
+  return (
+    <div style={{ ...card, background: '#f8fafc' }} data-testid='step-controls'>
+      <Flex align='center' gap='2' justify='between'>
+        <Button size='1' variant='soft' disabled={disabled || t <= 0} onClick={() => onStep(-1)} data-testid='step-prev'>
+          ◀ Prev
+        </Button>
+        <Text size='1' color='gray' style={{ fontVariantNumeric: 'tabular-nums' }}>
+          event {index} / {events.length}
+        </Text>
+        <Button size='1' variant='soft' disabled={disabled || !next} onClick={() => onStep(1)} data-testid='step-next'>
+          Next ▶
+        </Button>
+      </Flex>
+      <div style={{ marginTop: 6, fontSize: 12, lineHeight: 1.4 }} data-testid='step-now'>
+        {now.length > 0 ? (
+          now.map((e, i) => (
+            <div key={i}>
+              <b>{fmtClock(e.t)}</b> · {e.text}
+            </div>
+          ))
+        ) : (
+          <span style={{ color: '#6b7280' }}>
+            {next ? (
+              <>
+                Next in {fmtClock(next.t - t)}: {next.text}
+              </>
+            ) : (
+              'Mission complete'
+            )}
+          </span>
+        )}
+      </div>
+      <div style={{ marginTop: 4, fontSize: 11, color: '#9ca3af' }}>
+        Click a stop on the map or the Itinerary to jump there.
+      </div>
+    </div>
+  )
+}
+
 type Banner = { kind: 'alert' | 'ok' | 'error'; text: string } | null
 
 const bannerColors = {
@@ -143,6 +190,8 @@ export function LiveDisruptionPanel() {
     placingClosure,
     setPlacingClosure,
     replanHistory,
+    missionEvents,
+    stepSim,
   } = useFlightPlanner()
   const schedules = useSchedules()
   const [banner, setBanner] = useState<Banner>(null)
@@ -188,12 +237,14 @@ export function LiveDisruptionPanel() {
     return { progress, inFlight, ok }
   }
 
-  const inject = async (disruptions: DisruptionInput[], label: string) => {
+  const inject = async (disruptions: DisruptionInput[], label: string, resume?: boolean) => {
     const { progress, inFlight, ok } = observeNow()
     if (!ok) {
       setBanner({ kind: 'error', text: 'A truck is already heading back to the depot; nothing left to re-plan.' })
       return false
     }
+    // Stepping (already paused): stay on this moment after the re-plan instead of resuming.
+    const resumeAfter = resume ?? !missionPaused
     setMissionPausedState(true)
     const where = schedules
       .map(
@@ -209,10 +260,10 @@ export function LiveDisruptionPanel() {
         kind: 'ok',
         text: `✓ Plan updated in ${record.runtimeS.toFixed(1)} s${
           reassigned.length ? ` · re-assigned ${reassigned.map(nodeLabel).join(', ')}` : ''
-        }. Resuming…`,
+        }.${resumeAfter ? ' Resuming…' : ' Step on with Next.'}`,
       })
       setLog(prev => [{ at, label, record }, ...prev])
-      setTimeout(() => setMissionPausedState(false), 2500)
+      if (resumeAfter) setTimeout(() => setMissionPausedState(false), 2500)
       return true
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e)
@@ -228,7 +279,7 @@ export function LiveDisruptionPanel() {
     const prev = closureCount.current
     closureCount.current = roadClosures.length
     if (missionLaunched && roadClosures.length > prev) {
-      void inject([], 'Road blocked')
+      void inject([], 'Road blocked', !wasPausedBeforePlacing.current)
     }
   }, [roadClosures.length]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -313,6 +364,9 @@ export function LiveDisruptionPanel() {
               </Select.Content>
             </Select.Root>
           </div>
+          {missionLaunched && missionEvents.length > 0 && (
+            <StepControls events={missionEvents} t={simTimeS} onStep={stepSim} disabled={isReplanning} />
+          )}
           {!missionLaunched && (
             <Text size='2' color='gray'>
               Click <b>Launch</b> to start the mission. Then inject a disruption here at any moment — the plan is updated
