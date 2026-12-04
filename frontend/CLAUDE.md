@@ -30,7 +30,8 @@ Almost every component consumes this context — understand it before modifying 
 ### Data Flow
 
 1. User creates/edits `MissionSite` nodes in the UI
-2. User triggers route generation → POST to `http://localhost:8000/api/routes/generate`
+2. User triggers route generation → POST to `http://localhost:8000/api/routes/generate` (with a `progress_id`; the context
+   polls `/api/routes/progress/{id}` into `generateProgress`, shown by `GenerateProgressCard.tsx` over the map)
 3. Backend returns `MissionConfig` with truck routes + drone sorties with timing
 4. Map visualizes routes; Timeline/Gantt tabs generate displays from timing data
 
@@ -90,7 +91,8 @@ Updates the current plan after a disruption instead of planning again from the d
 - Step-through (button next to Launch): the same simulation, paused; Prev / Next (in the live panel, and in the
   bottom bar while the mission runs, which replaces the Launch / Step-through buttons) move between
   `missionEvents` (context, from `schedule.missionEvents`); clicking an Itinerary stop or a map marker seeks there
-  (`seekSim` / `seekToNode`). Disruptions injected while paused re-plan and stay paused.
+  (`seekSim` / `seekToNode`). Disruptions injected while paused re-plan and stay paused. While paused, the Itinerary
+  highlights the items at the current moment (`GanttChart` `highlightTime`, `isStopAt`).
 - `plan/` — Load Plan menu (`LoadPlanMenu.tsx`): .json missions, or spreadsheets (.xlsx / .csv) parsed by
   `planImport.ts` (sheets Mission, Depot, Customers, Fleet, optional Stations, Hazards; or one table with a Type
   column) and applied with the context's `loadPlan` (sites + fleet). Example cities and the blank template are in

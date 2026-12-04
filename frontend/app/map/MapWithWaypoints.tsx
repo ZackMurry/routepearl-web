@@ -11,6 +11,7 @@ import SortieFlightPath from './SortieFlightPath'
 import ClickHandler from './ClickHandler'
 import TruckRoutePath from './TruckRoutePath'
 import { LiveDisruptionPanel, SimVehicles } from './sim/LiveSim'
+import { GenerateProgressCard } from './GenerateProgressCard'
 import { getTruckRouteColor } from './routeData'
 import { forwardGeocode } from '@/lib/geocoding'
 import { Search, Crosshair, Type, ZoomIn, ZoomOut } from 'lucide-react'
@@ -516,6 +517,8 @@ function MapContent() {
 
         {/* Dynamic re-planning panel (floats over the map, top-left) */}
         <LiveDisruptionPanel />
+        {/* Generate Route progress (top-centre) */}
+        <GenerateProgressCard />
         {placingClosure && (
           <div
             style={{

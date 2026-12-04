@@ -15,9 +15,10 @@ interface Props {
   locationMode?: GanttLocationMode
   onStopClick?: (stop: GanttStop) => void
   onStopDoubleClick?: (stop: GanttStop) => void
+  highlighted?: boolean // the step-through's current item
 }
 
-const GanttStopIcon: FC<Props> = ({ stop, vehicleColor, pixelsPerUnit, totalDuration, axisMode, locationMode = 'street', onStopClick, onStopDoubleClick }) => {
+const GanttStopIcon: FC<Props> = ({ stop, vehicleColor, pixelsPerUnit, totalDuration, axisMode, locationMode = 'street', onStopClick, onStopDoubleClick, highlighted = false }) => {
   const [showTooltip, setShowTooltip] = useState(false)
   const [tooltipPos, setTooltipPos] = useState<{ x: number; y: number }>({ x: 0, y: 0 })
   const [isClamped, setIsClamped] = useState(false) // true when tooltip was shifted to fit viewport
@@ -121,10 +122,12 @@ const GanttStopIcon: FC<Props> = ({ stop, vehicleColor, pixelsPerUnit, totalDura
           position: 'absolute',
           left: `${leftPosition}px`,
           top: '50%',
-          transform: 'translate(-50%, -50%)',
+          transform: `translate(-50%, -50%)${highlighted ? ' scale(1.25)' : ''}`,
           cursor: 'pointer',
-          zIndex: showTooltip ? 100 : 10,
+          zIndex: showTooltip ? 100 : highlighted ? 50 : 10,
+          transition: 'transform 0.15s',
         }}
+        data-current={highlighted ? 'true' : undefined}
         onMouseEnter={handleMouseEnter}
         onMouseLeave={() => setShowTooltip(false)}
         onClick={() => onStopClick?.(stop)}
@@ -141,7 +144,9 @@ const GanttStopIcon: FC<Props> = ({ stop, vehicleColor, pixelsPerUnit, totalDura
             alignItems: 'center',
             justifyContent: 'center',
             color: 'white',
-            boxShadow: '0 1px 4px rgba(0,0,0,0.25)',
+            boxShadow: highlighted
+              ? '0 0 0 2px white, 0 0 0 4px #facc15, 0 0 12px 3px rgba(250,204,21,0.75)'
+              : '0 1px 4px rgba(0,0,0,0.25)',
             border: '1px solid rgba(255,255,255,0.5)',
           }}
         >

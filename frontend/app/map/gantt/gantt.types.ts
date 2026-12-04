@@ -126,3 +126,7 @@ export function formatGanttDistance(meters: number): string {
   }
   return `${(meters / 1000).toFixed(1)} km`
 }
+
+/** Is this stop the moment the step-through is at? (Same tolerance as the sim's SAME_MOMENT_S.) */
+export const isStopAt = (stop: GanttStop, t: number | null | undefined) =>
+  t != null && stop.stopGroupLabel !== 'On Truck' && Math.abs(stop.time - t) <= 0.5

@@ -1,7 +1,7 @@
 'use client'
 
 import React, { FC } from 'react'
-import { GanttVehicle, GanttStop, GanttAxisMode, GanttLocationMode } from './gantt.types'
+import { GanttVehicle, GanttStop, GanttAxisMode, GanttLocationMode, isStopAt } from './gantt.types'
 import GanttStopIcon from './GanttStopIcon'
 import { Truck, Drone, LayoutList, User, ChevronDown, ChevronRight } from 'lucide-react'
 
@@ -26,6 +26,7 @@ interface Props {
   isCollapsibleTruck?: boolean
   isCollapsed?: boolean
   onToggleCollapse?: () => void
+  highlightTime?: number | null // step-through moment: its stops are highlighted
 }
 
 // Convert hex color to rgba with low opacity
@@ -36,7 +37,7 @@ function vehicleTint(hex: string, alpha: number = 0.10): string {
   return `rgba(${r},${g},${b},${alpha})`
 }
 
-const GanttRow: FC<Props> = ({ vehicle, pixelsPerUnit, totalDuration, totalDistance, axisMode, rowIndex, isGreyed = false, gridIntervalPx, isGroupStart = false, locationMode = 'street', onStopClick, onStopDoubleClick, onVehicleClick, onVehicleDoubleClick, isCollapsibleTruck = false, isCollapsed = false, onToggleCollapse }) => {
+const GanttRow: FC<Props> = ({ vehicle, pixelsPerUnit, totalDuration, totalDistance, axisMode, rowIndex, isGreyed = false, gridIntervalPx, isGroupStart = false, locationMode = 'street', onStopClick, onStopDoubleClick, onVehicleClick, onVehicleDoubleClick, isCollapsibleTruck = false, isCollapsed = false, onToggleCollapse, highlightTime = null }) => {
   const rowHeight = 42
   const isEven = rowIndex % 2 === 0
   // Same colors as the map: trucks in their route color, drones in their (contrasting) sortie color.
@@ -293,6 +294,7 @@ const GanttRow: FC<Props> = ({ vehicle, pixelsPerUnit, totalDuration, totalDista
               locationMode={locationMode}
               onStopClick={onStopClick}
               onStopDoubleClick={onStopDoubleClick}
+              highlighted={isStopAt(stop, highlightTime)}
             />
           ))}
 

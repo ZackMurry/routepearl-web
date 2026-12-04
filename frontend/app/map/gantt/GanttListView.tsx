@@ -2,7 +2,7 @@
 
 import React, { FC } from 'react'
 import { ScrollArea } from '@radix-ui/themes'
-import { GanttVehicle, GanttStop, GanttStopType, GanttAxisMode, GanttLocationMode, getStopColor, formatGanttTime, formatGanttDistance, getStopLocation } from './gantt.types'
+import { GanttVehicle, GanttStop, GanttStopType, GanttAxisMode, GanttLocationMode, getStopColor, formatGanttTime, formatGanttDistance, getStopLocation, isStopAt } from './gantt.types'
 import { House, Package, ArrowUp, ArrowDown, ArrowRight, Zap, Truck, Drone, User, LayoutList, MapPin, Download } from 'lucide-react'
 
 interface Props {
@@ -14,6 +14,7 @@ interface Props {
   axisMode: GanttAxisMode
   locationMode?: GanttLocationMode
   onStopClick?: (stop: GanttStop) => void
+  highlightTime?: number | null // step-through moment: its rows are highlighted
   onStopDoubleClick?: (stop: GanttStop) => void
   onVehicleClick?: (vehicle: GanttVehicle) => void
   onVehicleDoubleClick?: (vehicle: GanttVehicle) => void
@@ -351,7 +352,7 @@ function buildGroups(
   return groups
 }
 
-const GanttListView: FC<Props> = ({ vehicles, allVehicles, axisMode, locationMode = 'street', onStopClick, onStopDoubleClick, onVehicleClick, onVehicleDoubleClick }) => {
+const GanttListView: FC<Props> = ({ vehicles, allVehicles, axisMode, locationMode = 'street', onStopClick, onStopDoubleClick, onVehicleClick, onVehicleDoubleClick, highlightTime = null }) => {
   // For looking up paired drone deliveries across rows, prefer the caller's
   // unfiltered list so a stop-type filter or vehicle-row filter doesn't break
   // the pair lookup. Falls back to the visible vehicles when not supplied.
@@ -609,7 +610,8 @@ const GanttListView: FC<Props> = ({ vehicles, allVehicles, axisMode, locationMod
                                   key={`${vehicle.id}-${stop.id}-${idx}`}
                                   onClick={() => onStopClick?.(stop)}
                                   onDoubleClick={() => onStopDoubleClick?.(stop)}
-                                  style={{ cursor: onStopClick ? 'pointer' : 'default' }}
+                                  style={{ cursor: onStopClick ? 'pointer' : 'default', background: isStopAt(stop, highlightTime) ? '#fef9c3' : undefined }}
+                                  data-current={isStopAt(stop, highlightTime) ? 'true' : undefined}
                                 >
                                   <td style={{ ...TD_STYLE, textAlign: 'center' }}>{globalIdx}</td>
                                   <td style={TD_STYLE}>
@@ -680,7 +682,8 @@ const GanttListView: FC<Props> = ({ vehicles, allVehicles, axisMode, locationMod
                           key={`${vehicle.id}-${stop.id}-${idx}`}
                           onClick={() => onStopClick?.(stop)}
                           onDoubleClick={() => onStopDoubleClick?.(stop)}
-                          style={{ cursor: onStopClick ? 'pointer' : 'default' }}
+                          style={{ cursor: onStopClick ? 'pointer' : 'default', background: isStopAt(stop, highlightTime) ? '#fef9c3' : undefined }}
+                                  data-current={isStopAt(stop, highlightTime) ? 'true' : undefined}
                         >
                           <td style={{ ...TD_STYLE, textAlign: 'center' }}>{idx + 1}</td>
                           <td style={TD_STYLE}>

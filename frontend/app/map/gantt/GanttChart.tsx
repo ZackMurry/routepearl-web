@@ -162,6 +162,7 @@ interface Props {
   data: GanttData
   state: GanttChartState
   currentTime?: number // Current mission time in seconds (for live tracking)
+  highlightTime?: number | null // Step-through: highlight the items at this time
   onCreatePlan?: () => void
   onLoadPlan?: () => void
   vehicleFilter?: VehicleFilter
@@ -186,6 +187,7 @@ const GanttChart: FC<Props> = ({
   data,
   state,
   currentTime = 0,
+  highlightTime = null,
   onCreatePlan,
   onLoadPlan,
   vehicleFilter = 'all',
@@ -811,6 +813,7 @@ const GanttChart: FC<Props> = ({
                     onStopDoubleClick={onStopDoubleClick}
                     onVehicleClick={onVehicleClick}
                     onVehicleDoubleClick={onVehicleDoubleClick}
+                    highlightTime={highlightTime}
                     isCollapsibleTruck={isCollapsibleTruck}
                     isCollapsed={vehicle.groupId != null && collapsedGroups.has(vehicle.groupId)}
                     onToggleCollapse={
@@ -847,6 +850,7 @@ const GanttChart: FC<Props> = ({
             onStopDoubleClick={onStopDoubleClick}
             onVehicleClick={onVehicleClick}
             onVehicleDoubleClick={onVehicleDoubleClick}
+            highlightTime={highlightTime}
           />
         </Box>
       )}

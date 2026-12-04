@@ -22,6 +22,12 @@ import { getGeneratedTruckRoutes, normalizeRouteResponse } from './routeData'
 import { applyReplanResponse, describeDisruption, InFlightObservation, requestReplan, routeSupportsReplan } from './replan/replanClient'
 import { buildSchedule, MissionEvent, missionEvents as buildMissionEvents, SAME_MOMENT_S, TruckSchedule } from './sim/schedule'
 
+export interface GenerateProgress {
+  fraction: number // 0..1, elapsed / (elapsed + estimated time left)
+  label: string // the optimizer's current phase
+  secondsLeft: number | null
+}
+
 export interface RunReplanArgs {
   progress: Record<number, number>
   minutesUntilLanding?: Record<string, number>
@@ -126,6 +132,8 @@ interface FlightPlannerContextType {
   // Route generation
   generateRoute: () => Promise<void>
   isGeneratingRoute: boolean
+  // Progress of the running /generate (from GET /api/routes/progress/{id}); null when idle.
+  generateProgress: GenerateProgress | null
   hasUnroutedNodes: boolean
 
   // Mission launch
@@ -206,6 +214,7 @@ export function FlightPlannerProvider({ children }: { children: ReactNode }) {
   })
   const [isFlightPlannerMode, setIsFlightPlannerModeInternal] = useState(false) // Default to mission management mode
   const [isGeneratingRoute, setIsGeneratingRoute] = useState(false)
+  const [generateProgress, setGenerateProgress] = useState<GenerateProgress | null>(null)
   const [plotModeOrder, setPlotModeOrderInternal] = useState(false)
   const [plotModeNodes, setPlotModeNodesInternal] = useState(false)
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
@@ -762,6 +771,29 @@ export function FlightPlannerProvider({ children }: { children: ReactNode }) {
       orders.length > 0 ? orders : missionConfig.nodes.filter(n => !finalDepots.includes(n) && n.type !== 'hazard')
 
     setIsGeneratingRoute(true)
+    // The backend reports how far the optimizer is under this id; poll it until the route arrives.
+    const progressId =
+      typeof crypto !== 'undefined' && 'randomUUID' in crypto
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2)}`
+    setGenerateProgress({ fraction: 0, label: 'Sending the mission', secondsLeft: null })
+    let polling = true
+    const poll = async () => {
+      while (polling) {
+        await new Promise(r => setTimeout(r, 400))
+        if (!polling) break
+        try {
+          const r = await fetch(apiUrl(`/api/routes/progress/${encodeURIComponent(progressId)}`))
+          if (r.ok && polling) {
+            const p = await r.json()
+            setGenerateProgress({ fraction: p.fraction ?? 0, label: p.label ?? '', secondsLeft: p.seconds_left ?? null })
+          }
+        } catch {
+          // progress is optional; keep waiting for the route
+        }
+      }
+    }
+    void poll()
     try {
       const requestedAlgorithm = truckCount > 1 && missionConfig.algorithm === 'negar' ? 'negar_multi' : missionConfig.algorithm
       // Kept with the generated routes so a later re-plan sends exactly the same node set.
@@ -791,6 +823,7 @@ export function FlightPlannerProvider({ children }: { children: ReactNode }) {
           num_gas: gasTruckCount,
           electric_drones: trucks.filter(t => t.powerType === 'electric').map(t => t.drones),
           gas_drones: trucks.filter(t => t.powerType === 'gas').map(t => t.drones),
+          progress_id: progressId,
         }),
       })
 
@@ -817,6 +850,8 @@ export function FlightPlannerProvider({ children }: { children: ReactNode }) {
     } catch (err) {
       console.error(err)
     } finally {
+      polling = false
+      setGenerateProgress(null)
       setIsGeneratingRoute(false)
     }
   }
@@ -956,6 +991,7 @@ export function FlightPlannerProvider({ children }: { children: ReactNode }) {
     fitBoundsCounter,
     generateRoute,
     isGeneratingRoute,
+    generateProgress,
     hasUnroutedNodes,
     missionLaunched,
     missionPaused,

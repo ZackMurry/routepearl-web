@@ -3323,6 +3323,7 @@ export function BottomPanel() {
                     data={ganttData}
                     state={ganttState}
                     currentTime={missionElapsedTime}
+                    highlightTime={missionLaunched && missionPaused ? simTimeS : null}
                     onCreatePlan={() => setIsFlightPlannerMode(true)}
                     onLoadPlan={() => fileInputRef.current?.click()}
                     vehicleFilter={vehicleFilter}
@@ -4011,6 +4012,7 @@ export function BottomPanel() {
                   data={ganttData}
                   state={ganttState}
                   currentTime={missionElapsedTime}
+                  highlightTime={missionLaunched && missionPaused ? simTimeS : null}
                   onCreatePlan={() => setIsFlightPlannerMode(true)}
                   onLoadPlan={() => fileInputRef.current?.click()}
                   vehicleFilter={vehicleFilter}
