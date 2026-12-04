@@ -10,13 +10,12 @@
 //	routepearl-tunnel -dir C:\RoutePearl\tunnel
 //
 // It reads the auth key from <dir>\authkey.txt (only needed for the first start; afterwards the device's
-// identity is kept in <dir>\state). If <dir>\password.txt exists, visitors must enter that password
-// (any user name) before seeing anything.
+// identity is kept in <dir>\state). If <dir>\login.txt exists (one line, "user:password"), visitors get a
+// login page first (see login.go); without it the demo is open.
 package main
 
 import (
 	"context"
-	"crypto/subtle"
 	"errors"
 	"flag"
 	"log"
@@ -34,7 +33,7 @@ import (
 )
 
 func main() {
-	dir := flag.String("dir", `C:\RoutePearl\tunnel`, "folder holding authkey.txt, password.txt and the device state")
+	dir := flag.String("dir", `C:\RoutePearl\tunnel`, "folder holding authkey.txt, login.txt and the device state")
 	hostname := flag.String("hostname", "routepearl", "Tailscale device name (first part of the address)")
 	web := flag.String("web", "http://127.0.0.1:3000", "the web app")
 	solver := flag.String("solver", "http://127.0.0.1:8000", "the solver API")
@@ -45,7 +44,10 @@ func main() {
 	if err := os.MkdirAll(*dir, 0o700); err != nil {
 		log.Fatal(err)
 	}
-	handler := withPassword(readTrim(filepath.Join(*dir, "password.txt")), router(mustURL(*web), mustURL(*solver)))
+	handler, err := withLogin(*dir, router(mustURL(*web), mustURL(*solver)))
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
@@ -112,22 +114,6 @@ func router(web, solver *url.URL) http.Handler {
 			return
 		}
 		webProxy.ServeHTTP(w, r)
-	})
-}
-
-// withPassword asks for a password (any user name) when one is set.
-func withPassword(password string, next http.Handler) http.Handler {
-	if password == "" {
-		return next
-	}
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, p, ok := r.BasicAuth()
-		if !ok || subtle.ConstantTimeCompare([]byte(p), []byte(password)) != 1 {
-			w.Header().Set("WWW-Authenticate", `Basic realm="RoutePearl demo", charset="UTF-8"`)
-			http.Error(w, "Password required", http.StatusUnauthorized)
-			return
-		}
-		next.ServeHTTP(w, r)
 	})
 }
 

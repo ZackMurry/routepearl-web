@@ -112,7 +112,15 @@ if (-not (Test-Path "$Root\tunnel\state") -and -not (Test-Path "$Root\tunnel\aut
   if (-not $key.StartsWith('tskey-')) { Fail 'That does not look like a Tailscale auth key.' }
   Set-Content -NoNewline -Encoding ascii "$Root\tunnel\authkey.txt" $key
 }
-# Only this user and administrators may read the tunnel folder (auth key, device keys, password).
+if (-not (Test-Path "$Root\tunnel\login.txt")) {
+  # The login page in front of the demo. Stored only on this machine (never in git).
+  $u = (Read-Host 'Login user name for the demo (Enter = admin)').Trim()
+  if (-not $u) { $u = 'admin' }
+  $p = [Net.NetworkCredential]::new('', (Read-Host 'Login password' -AsSecureString)).Password
+  if (-not $p -or $u.Contains(':')) { Fail 'Need a password, and a user name without ":".' }
+  Set-Content -NoNewline -Encoding ascii "$Root\tunnel\login.txt" "$($u):$p"
+}
+# Only this user and administrators may read the tunnel folder (auth key, device keys, login).
 icacls "$Root\tunnel" /inheritance:r /grant:r "$($env:USERDOMAIN)\$($env:USERNAME):(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" | Out-Null
 
 # ---------------------------------------------------------------- 7. start at boot, as this user (not SYSTEM)
@@ -145,5 +153,5 @@ if (-not $ok) {
 Remove-Item "$Root\tunnel\authkey.txt" -ErrorAction SilentlyContinue
 $address = (Get-Content "$Root\tunnel\address.txt").Trim()
 Write-Host "`nRoutePearl demo is live:  $address/map" -ForegroundColor Green
-if (Test-Path "$Root\tunnel\password.txt") { Write-Host 'Visitors need the password in tunnel\password.txt (any user name).' }
+Write-Host "Visitors log in with the user name and password in $Root\tunnel\login.txt."
 Write-Host 'The first visit after a restart can take ~30 s while Tailscale gets the HTTPS certificate.'

@@ -47,16 +47,22 @@ Push to the two branches, then run on the machine, as administrator:
 
 It pulls both branches, rebuilds and restarts. The tunnel keeps its identity, so the link doesn't change.
 
-## Optional: a password
+## Login
 
-Put a password in `C:\RoutePearl\tunnel\password.txt` and restart the task. Visitors then get a login prompt (any
-user name). Delete the file to turn it off.
+The tunnel shows a login page before anything else; the solver API also needs the login. The first time,
+`install.ps1` asks for a user name and password and stores them in `C:\RoutePearl\tunnel\login.txt`. That file holds
+one line, `user:password`. Only you and administrators can read it, and it is never put in git. A login lasts 7 days
+per browser, and `/logout` logs out.
+
+To change the login, edit `login.txt` and restart the task (or rerun `install.ps1`). This logs everyone out. Without
+`login.txt` the demo is open to anyone with the link.
 
 ## Where things are
 
 | | |
 |---|---|
 | Logs | `C:\RoutePearl\logs`: `run.log` (starts and restarts), plus `solver`, `web` and `tunnel` logs, each with a `.err.log` |
+| Login | `C:\RoutePearl\tunnel\login.txt` |
 | Public address | `C:\RoutePearl\tunnel\address.txt` |
 | Tunnel identity | `C:\RoutePearl\tunnel\state` (keep it private; deleting it needs a new auth key) |
 | Stop / start | Task Scheduler → "RoutePearl demo" (stopping the task leaves its processes; run `install.ps1` to stop and restart cleanly) |
