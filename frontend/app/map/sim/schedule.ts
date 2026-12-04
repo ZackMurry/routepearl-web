@@ -317,6 +317,10 @@ export interface MissionEvent {
   truckId: number
   text: string
   nodeId?: string // the stop or customer the event happens at
+  // A Next / Prev stop, i.e. an item on the Itinerary. A truck leaving a stop it delivered or waited at is not
+  // its own Itinerary item (the stop's bar ends there): it is listed when it coincides with a step, but not
+  // stepped to on its own.
+  step: boolean
 }
 
 /**
@@ -335,15 +339,15 @@ export function missionEvents(
     const n = ids.length
     const truck = multi ? truckLabel(route.truckId) : 'Truck'
     const drone = (d: number) => (multi ? `${truckLabel(route.truckId)} drone ${d}` : `Drone ${d}`)
-    const add = (t: number, kind: MissionEventKind, text: string, nodeId?: string) =>
-      out.push({ t, kind, truckId: route.truckId, text, nodeId })
+    const add = (t: number, kind: MissionEventKind, text: string, nodeId?: string, step = true) =>
+      out.push({ t, kind, truckId: route.truckId, text, nodeId, step })
     for (let i = 0; i < n; i++) {
       const at = nodeLabel(ids[i])
       if (i > 0) {
         const customer = i < n - 1 && s.served[i] > s.arrive[i]
         add(s.arrive[i], 'arrive', i === n - 1 ? `${truck} returns to ${at}` : `${truck} arrives at ${at}${customer ? ' and delivers' : ''}`, ids[i])
       }
-      if (i < n - 1) add(s.depart[i], 'depart', `${truck} leaves ${at}`, ids[i])
+      if (i < n - 1) add(s.depart[i], 'depart', `${truck} leaves ${at}`, ids[i], i === 0)
     }
     for (const t of s.sorties) {
       const customer = t.customerId ? nodeLabel(t.customerId) : 'customer'

@@ -670,7 +670,7 @@ export function FlightPlannerProvider({ children }: { children: ReactNode }) {
   }
 
   const stepSim = (direction: 1 | -1) => {
-    const times = missionEvents.map(e => e.t)
+    const times = missionEvents.filter(e => e.step).map(e => e.t)
     const target =
       direction > 0
         ? times.find(t => t > simTimeS + SAME_MOMENT_S)

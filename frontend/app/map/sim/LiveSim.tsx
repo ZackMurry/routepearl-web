@@ -91,14 +91,15 @@ function StepControls({
   onStep,
   disabled,
 }: {
-  events: { t: number; text: string }[]
+  events: { t: number; text: string; step: boolean }[]
   t: number
   onStep: (direction: 1 | -1) => void
   disabled: boolean
 }) {
   const now = events.filter(e => Math.abs(e.t - t) <= SAME_MOMENT_S)
-  const next = events.find(e => e.t > t + SAME_MOMENT_S)
-  const index = events.filter(e => e.t <= t + SAME_MOMENT_S).length
+  const steps = events.filter(e => e.step)
+  const next = steps.find(e => e.t > t + SAME_MOMENT_S)
+  const index = steps.filter(e => e.t <= t + SAME_MOMENT_S).length
   return (
     <div style={{ ...card, background: '#f8fafc' }} data-testid='step-controls'>
       <Flex align='center' gap='2' justify='between'>
@@ -106,7 +107,7 @@ function StepControls({
           ◀ Prev
         </Button>
         <Text size='1' color='gray' style={{ fontVariantNumeric: 'tabular-nums' }}>
-          event {index} / {events.length}
+          event {index} / {steps.length}
         </Text>
         <Button size='1' variant='soft' disabled={disabled || !next} onClick={() => onStep(1)} data-testid='step-next'>
           Next ▶
