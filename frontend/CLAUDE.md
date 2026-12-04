@@ -87,7 +87,8 @@ Updates the current plan after a disruption instead of planning again from the d
   from the backend's `schedule`) so the sim, Itinerary, order ETAs and mission duration match the optimizer's cost;
   re-plans place the new plan's times on the mission clock (`replanClient.mergeTruck`, `ReplanInput.atS`). The red bar
   on the Itinerary is the sim clock.
-- Step-through (button next to Launch): the same simulation, paused; Prev / Next in the live panel move between
+- Step-through (button next to Launch): the same simulation, paused; Prev / Next (in the live panel, and in the
+  bottom bar while the mission runs, which replaces the Launch / Step-through buttons) move between
   `missionEvents` (context, from `schedule.missionEvents`); clicking an Itinerary stop or a map marker seeks there
   (`seekSim` / `seekToNode`). Disruptions injected while paused re-plan and stay paused.
 - `plan/` — Load Plan menu (`LoadPlanMenu.tsx`): .json missions, or spreadsheets (.xlsx / .csv) parsed by

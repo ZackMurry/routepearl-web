@@ -25,6 +25,7 @@ import {
   Minimize2,
   Play,
   StepForward,
+  StepBack,
   Pause,
   Square,
   Save,
@@ -150,6 +151,7 @@ export function BottomPanel() {
     pauseMission,
     stopMission,
     startStepThrough,
+    stepSim,
     seekSim,
     loadPlan,
     hasUnroutedNodes,
@@ -3164,8 +3166,11 @@ export function BottomPanel() {
 
                 {/* Center: Flight control buttons */}
                 <Flex gap='2' align='center' style={{ flexShrink: 0 }}>
-                  <Button size='2' color='green' disabled>
-                    <Play size={14} /> Launch
+                  <Button size='2' color='green' variant='soft' onClick={() => stepSim(-1)} title='Pause and go back one event'>
+                    <StepBack size={14} /> Prev
+                  </Button>
+                  <Button size='2' color='green' variant='soft' onClick={() => stepSim(1)} title='Pause and go to the next event'>
+                    Next <StepForward size={14} />
                   </Button>
                   <Button size='2' color='orange' variant='soft' onClick={pauseMission}>
                     <Pause size={14} /> {missionPaused ? 'Resume' : 'Pause'}
